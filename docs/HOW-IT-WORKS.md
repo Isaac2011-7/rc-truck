@@ -52,6 +52,10 @@ Use `duty_u16` for the signals. `duty_ns` crashes with "PWM is inactive" on Micr
 - Video goes through a separate Durable Object, so it can't block driving commands.
 - Each video picture goes over one of three WebSocket connections, so one lost packet holds up less. A small direct WebRTC picture is the backup.
 
+## The phone remote
+
+`relay/remote.html` sends what the helper is pressing to the relay, which passes it only to the PC. `pc/drive.py` treats it like a second wheel, so the same safety rules apply. It has its own key, so the camera link can't drive.
+
 ## Messages
 
 - PC to truck: `C,nonce,seq,sent_ms,go,steer_us,speed_us,signature`

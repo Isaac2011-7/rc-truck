@@ -42,8 +42,10 @@ def listen():
         w = line.split()
         if not w: continue
         if w[0] == "gas": stick.a[1] = 1 - 2 * float(w[1])
+        elif w[0] == "brake": stick.a[2] = 1 - 2 * float(w[1])
         elif w[0] == "steer": stick.a[0] = float(w[1])
         elif w[0] == "press": pygame.event.post(pygame.event.Event(pygame.JOYBUTTONDOWN, button=int(w[1]), instance_id=0))
+        elif w[0] == "who": real_print("WIRES " + json.dumps({"driver": e.driver, "armed": e.link.armed, "on": e.remote_on, "speed": e.speed, "steer": e.pulse}), flush=True)
         elif w[0] == "wires": real_print("WIRES " + json.dumps(fake.board.wires), flush=True)
         elif w[0] == "quit": pygame.event.post(pygame.event.Event(pygame.QUIT))
     pygame.event.post(pygame.event.Event(pygame.QUIT))
@@ -52,3 +54,4 @@ def listen():
 threading.Thread(target=listen, daemon=True).start()
 e.run()
 os._exit(0)
+

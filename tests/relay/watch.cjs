@@ -14,7 +14,7 @@ let bad = 0; const check = (ok, name, more = "") => { if (!ok) bad++; console.lo
   else {
     const dir = path.join(TMP, "b" + PORT), rk = crypto.randomBytes(24).toString("hex"); key = camKey(rk); base = "http://127.0.0.1:" + PORT;
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); fs.mkdirSync(dir, { recursive: true });
-    for (const f of ["relay.js", "cam.html", "watch.html", "camera.txt", "wrangler.toml"]) fs.copyFileSync(path.join(RELAY, f), path.join(dir, f));
+    for (const f of ["relay.js", "cam.html", "watch.html", "camera.txt", "remote.html", "wrangler.toml"]) fs.copyFileSync(path.join(RELAY, f), path.join(dir, f));
     relayKey = rk;
     fs.writeFileSync(path.join(dir, ".dev.vars"), "RELAY_KEY=" + rk + "\nMETERED_APP=testapp\nMETERED_KEY=testkey\n");
     // The free Open Relay's password service, faked in the shape its docs show. The addresses lead nowhere.

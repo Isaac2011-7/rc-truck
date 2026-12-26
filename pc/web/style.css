@@ -151,6 +151,8 @@ body:not([data-state=stopped]) #go { visibility: hidden; }   /* GO is there only
 .phoneRow { display: flex; gap: 1.2em; margin-top: .8em; align-items: center; }
 #qr { width: calc(250 * var(--u)); height: calc(250 * var(--u)); background: #fff; border-radius: 4px; flex: none; image-rendering: pixelated; }
 .phoneRow ol { padding-left: 1.2em; } .phoneRow li { padding: .35em 0 .35em .2em; } .phoneRow li::marker { font-weight: 700; }
+#remote { z-index: 11; background: #1b2227; left: var(--edge); top: var(--top); width: calc(600 * var(--u)); }
+#remoteNote { margin: .7em 0; color: var(--yellow); } #remote button { margin: .6em .4em 0 0; }
 #phoneNote { margin-top: .7em; color: var(--yellow); } #phoneNote:empty { display: none; }
 .plain { padding: .35em .8em; border: 1px solid var(--line); border-radius: 5px; margin-top: .7em; }
 .chip { position: absolute; z-index: 5; right: var(--edge); top: calc(196 * var(--u)); padding: .5em .9em; background: var(--plate); border-radius: 6px; }

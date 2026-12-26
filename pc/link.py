@@ -71,7 +71,8 @@ class Link:
         self._sent = collections.OrderedDict()
         self._last = None                         # what the last command said
         self._dirty = self._urgent = False
-        self._loop = self._wake = None
+        self._loop = self._wake = self._ws = None
+        self.on_remote = None                     # a helper's phone remote: called with its message, or None when it left
         self._quit = False
         self.thread = threading.Thread(target=self._main, daemon=True, name="link")
 
@@ -111,6 +112,24 @@ class Link:
     def take_back(self):
         self.replaced = False
         self._poke()
+
+    def tell(self, text):
+        """A message for the phone remote. Never gets in the way of a command."""
+        loop, ws = self._loop, self._ws
+        if loop and ws:
+            try:
+                loop.call_soon_threadsafe(self._tell, ws, text)
+            except RuntimeError:
+                pass
+
+    def _tell(self, ws, text):
+        async def send():
+            try:
+                await ws.send(text)
+            except Exception:
+                pass
+        if backlog(ws) == 0:
+            asyncio.ensure_future(send())
 
     def close(self):
         self.stop()
@@ -152,6 +171,10 @@ class Link:
 
     # ---- network ----
     def _status(self, text):
+        if text.startswith("R,") or text == "L,remote":
+            if self.on_remote:
+                self.on_remote(None if text[0] == "L" else text[2:202])
+            return
         p = text.split(",")
         if p[0] == "L" and p[1:2] == ["car"]:
             if self.want_go:
@@ -256,6 +279,7 @@ class Link:
                         pass
                     self.relay_ok, self.relay_seen, self.error, wait = True, True, "", 0.2
                     self.log("connected to the relay")
+                    self._ws = ws
                     reader = asyncio.create_task(self._read(ws))
                     reader.add_done_callback(lambda t: self._wake.set())
                     try:
@@ -264,6 +288,7 @@ class Link:
                             reader.result()
                     finally:
                         reader.cancel()
+                        self._ws = None
             except Exception as e:
                 text = str(e)
                 self.replaced = "4000" in text

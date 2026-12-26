@@ -1,6 +1,6 @@
 # RC truck, driven from a steering wheel over the internet
 
-A Traxxas Slash 4x4 driven with a Logitech G920 wheel and pedals on a PC. An iPhone on the truck gives it internet, live video, GPS and motion sensors. The PC and the truck can be in different places.
+A Traxxas Slash 4x4 driven with a Logitech G920 wheel and pedals on a PC. An iPhone on the truck gives it internet, live video, GPS and motion sensors. The PC and the truck can be in different places. A helper can also drive from a second phone.
 
 ![The dashboard while driving, shown with test pictures](docs/images/driving.jpg)
 

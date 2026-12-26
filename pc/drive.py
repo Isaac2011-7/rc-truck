@@ -2,7 +2,7 @@
 
 It only reads the wheel and talks to the truck. The dashboard runs as its own program (server.py),
 so a slow or crashed page can't touch the driving."""
-import gc, hmac, json, os, secrets, socket, subprocess, sys, threading, time
+import collections, gc, hmac, json, os, secrets, socket, subprocess, sys, threading, time
 
 # Keep reading the wheel while another window (the dashboard) is in front.
 os.environ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1"
@@ -19,6 +19,7 @@ KEYS, SETTINGS = os.path.join(HERE, "truck.json"), os.environ.get("RC_SETTINGS")
 HZ = 250                       # wheel readings a second
 GAS_UP = 500 / 0.7              # like a car's engine: 0.7 s from standing to full power. Letting go is instant
 RELEASED_S = 0.5               # pedals must be up this long before GO counts
+REMOTE_SILENT_S = 0.5          # the phone remote sends 20 times a second. Quiet this long while it drives = stop
 MIN_SPEED, MAX_SPEED, START_SPEED = 35, 100, 50      # below 35% the motor only whines
 TUNED = 5                      # goes up when the steering feel changes, so saved settings follow once
 DEFAULTS = {"speed_limit": 50, "steer_gain": 1.75, "steer_expo": 0.5, "steer_soften": 0.45, "tension": 10, "brake_limit": 50,
@@ -208,6 +209,19 @@ class Quit(Exception):
     pass
 
 
+def remote_message(text):
+    """What the phone remote said, or None if it makes no sense."""
+    try:
+        m = json.loads(text)
+        s, g, k, t = str(m["s"])[:16], int(m["g"]), int(m["k"]), m["t"]
+        x, p = float(m["x"]), float(m["p"])
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return None
+    if t not in (-1, 0, 1) or not (-1 <= x <= 1) or not (MIN_SPEED <= p <= MAX_SPEED):
+        return None
+    return {"s": s, "g": g, "k": k, "t": t, "x": x, "p": p}
+
+
 class Engine:
     def __init__(self, cfg, port=server.PORT, dashboard=True, single=True, ssl_context=None):
         fast.boost_process()
@@ -242,6 +256,11 @@ class Engine:
         self.t0 = self.last_tick = time.perf_counter()
         self.relay_time, self.truck_time, self.online_was, self.drops, self.said = 0.0, 0.0, False, 0, None
         self.link = Link(cfg, ssl_context, self.log)
+        self.driver = "wheel"       # who gave the GO: "wheel" or "phone". Every stop gives it back to the wheel
+        self.remote_on = False      # the owner switches the phone remote on, each time
+        self.rem, self.rem_up, self.rem_note, self.next_tell = None, None, "", 0.0
+        self.rem_inbox = collections.deque(maxlen=200)
+        self.link.on_remote = self.rem_inbox.append
         self.dash = Dashboard(port, self.log, dashboard)
         self.log("start: speed limit %d%%, steering gain %.2f, %d wheel readings a second" % (
             self.s["speed_limit"], self.s["steer_gain"], HZ))
@@ -355,27 +374,86 @@ class Engine:
             self.log("STOP: " + (why or note or "asked"))
         self.pending_go = None
         self.link.stop(why)
+        if self.driver == "phone":
+            self.driver, self.up_since = "wheel", None
         if note:
             self.note = note
 
-    def ask_go(self):
-        """The same rules for the wheel button, the keyboard and the dashboard."""
-        k = self.link
-        if k.replaced:
+    def ask_go(self, who="wheel"):
+        """The same rules for the wheel button, the keyboard, the dashboard and the phone remote."""
+        k, phone = self.link, who == "phone"
+        if k.replaced and not phone:
             k.take_back()
             self.note = "Taking the truck back. Then press GO again."
-        elif self.lesson or not self.wheel:
-            self.note = "Set up the wheel first"
-        elif k.want_go:
-            pass
+            return
+        no = ""
+        if phone and not self.remote_on:
+            no = "Turn the phone remote on at the PC"
+        elif self.lesson or (not phone and not self.wheel):
+            no = "Set up the wheel first"
+        elif k.want_go or self.pending_go:
+            if phone and self.driver != "phone":
+                self.rem_note = "The wheel is driving. Press STOP first"
+            return
         elif not k.truck_online():
-            self.note = "The truck isn't connected yet"
-        elif self.gas or self.brake or self.up_since is None:
-            self.note = "Press each pedal once, then let go of both"
+            no = "The truck isn't connected yet"
+        elif phone and (not self.rem or self.rem["t"] or self.rem_up is None):
+            no = "Let go of Forward and Back, then press GO"
+        elif not phone and (self.gas or self.brake or self.up_since is None):
+            no = "Press each pedal once, then let go of both"
         elif k.delay_ms is not None and k.delay_ms > TOO_SLOW_MS:
-            self.note = "The delay is too long right now"
+            no = "The delay is too long right now"
+        if phone:
+            self.rem_note = no
         else:
-            self.pending_go, self.note = time.perf_counter(), ""
+            self.note = no
+        if not no:
+            self.driver, self.pending_go = who, time.perf_counter()
+            if phone:
+                self.up_since, self.note = self.rem_up, ""
+
+    # ---- the phone remote ----
+    def set_remote(self, on):
+        self.remote_on, self.rem_note = bool(on), ""
+        self.log("phone remote " + ("on" if self.remote_on else "off"))
+        if not self.remote_on and self.driver == "phone":
+            self.stop("the phone remote was turned off")
+
+    def from_remote(self, now):
+        while self.rem_inbox:
+            text = self.rem_inbox.popleft()
+            if text is None:
+                if self.driver == "phone":
+                    self.stop("the phone left")
+                self.rem = self.rem_up = None
+                continue
+            m = remote_message(text)
+            if not m:
+                continue
+            old = self.rem
+            same = bool(old) and old["s"] == m["s"]
+            if old and not same and self.driver == "phone":
+                self.stop("another phone took over")
+            if m["t"]:
+                self.rem_up = None
+            elif self.rem_up is None or not same or now - old["at"] > REMOTE_SILENT_S:
+                self.rem_up = now
+            m["at"], self.rem = now, m
+            if same and m["k"] != old["k"]:
+                self.rem_note = ""
+                self.stop("the phone pressed STOP", "Stopped from the phone")
+            elif same and m["g"] != old["g"]:
+                self.ask_go("phone")
+        if self.driver == "phone" and (not self.rem or now - self.rem["at"] > REMOTE_SILENT_S):
+            self.stop("the phone went quiet")
+        if self.rem and now - self.rem["at"] < 3 and now >= self.next_tell:
+            self.next_tell = now + 0.25
+            k = self.link
+            st = "driving" if k.armed and k.want_go else "starting" if k.want_go or self.pending_go else "stopped"
+            why = self.rem_note or ("Turn the phone remote on at the PC" if not self.remote_on else
+                                    "" if st != "stopped" else k.pc_why or ("" if k.why in ("driving", "waiting for the PC") else k.why))
+            k.tell("M," + json.dumps({"st": st, "by": self.driver, "truck": k.truck_online(), "on": self.remote_on,
+                                      "max": self.s["speed_limit"], "why": why[:70]}, separators=(",", ":")))
 
     def check_go(self, now):
         """GO starts once both pedals have been up for half a second."""
@@ -497,6 +575,8 @@ class Engine:
                 self.enter()
             elif t == "learn":
                 self.start_lesson()
+            elif t == "remote":
+                self.set_remote(m.get("on"))
             elif t == "set":
                 self.set(m.get("k"), m.get("v"))
 
@@ -518,17 +598,28 @@ class Engine:
             self.next_look = now + 0.5
             self.look_for_wheel()
         k, s = self.link, self.s
-        if self.wheel:
-            self.steer, self.gas, self.brake = self.wheel.steering(), self.wheel.pedal("gas"), self.wheel.pedal("brake")
+        self.from_remote(now)
+        if self.driver == "phone" and self.wheel and self.wheel.pedal("brake") > 0.15:
+            self.stop("the brake pedal was pressed")          # the driver at the PC can always take it away
+        phone = self.driver == "phone"
+        if phone or self.wheel:
+            cfg = s
+            if phone:
+                t = self.rem["t"]
+                self.steer, self.gas, self.brake = self.rem["x"], float(t > 0), float(t < 0)
+                # A thumb on a screen needs no extra sharpness. The PC's speed limit is the most the phone can ask for.
+                cfg = dict(s, steer_gain=1.0, steer_expo=0.0, speed_limit=min(self.rem["p"], s["speed_limit"]))
+            else:
+                self.steer, self.gas, self.brake = self.wheel.steering(), self.wheel.pedal("gas"), self.wheel.pedal("brake")
             if self.gas or self.brake:
                 self.up_since = None
             elif self.up_since is None:
                 self.up_since = now
             self.check_go(now)
             # The truck gains and loses speed slower than the pedal moves, so lifting off in a turn doesn't jerk the steering.
-            aim = self.gas * s["speed_limit"] / 100 if k.armed and not self.brake else 0.0
+            aim = self.gas * cfg["speed_limit"] / 100 if k.armed and not self.brake else 0.0
             self.pace += (aim - self.pace) * min(1.0, gap / (0.5 if aim > self.pace else 0.3 if self.brake else 0.8))
-            pulse, speed = to_pulses(self.steer, self.gas, self.brake, s, self.pace)
+            pulse, speed = to_pulses(self.steer, self.gas, self.brake, cfg, self.pace)
             if not k.armed or speed <= NEUTRAL:
                 self.rise = float(NEUTRAL)
             else:
@@ -536,7 +627,7 @@ class Engine:
                 speed = round(self.rise)
             side = s["steer_range"]
             self.pulse = self.hold_steer(pulse, self.steer == 0 or abs(pulse - 1500 - s["steer_trim"]) >= side)
-            full = 500 * s["speed_limit"] / 100
+            full = 500 * cfg["speed_limit"] / 100
             self.speed = self.hold_speed(speed, speed <= NEUTRAL or speed - NEUTRAL >= full - 1)
         else:
             self.steer = self.gas = self.brake = 0.0
@@ -583,7 +674,7 @@ class Engine:
         online = k.truck_online()
         if self.lesson:
             return BLUE, "WHEEL SETUP", self.prompt["title"]
-        if not self.stick:
+        if not self.stick and self.driver != "phone":
             return RED, "NO WHEEL", "Plug in the wheel's USB and its power."
         why = k.pc_why or ("" if k.why in ("driving", "waiting for the PC") else k.why)
         small = self.note or (("Last stop: " + why) if why and not k.armed else "")
@@ -610,7 +701,8 @@ class Engine:
                 "steer": round(self.steer, 4), "steer_out": round(max(-1.0, min(1.0, out)), 4),
                 "gas": round(self.gas, 3), "brake": round(self.brake, 3), "steer_us": self.pulse,
                 "speed_us": self.speed if k.want_go else NEUTRAL,
-                "settings": {x: s[x] for x in DEFAULTS}, "learn": self.prompt,
+                "settings": {x: s[x] for x in DEFAULTS}, "learn": self.prompt, "driver": self.driver, "remote_on": self.remote_on,
+                "remote_here": bool(self.rem) and time.perf_counter() - self.rem["at"] < 2,
                 "short_pedals": short_pedals(s["wheel"]) if s["wheel"] else []}
 
     def sample(self):

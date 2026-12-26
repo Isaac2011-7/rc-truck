@@ -53,6 +53,23 @@ The same settings are on the dashboard under **Settings**, along with wheel tens
 - With motion allowed, the map follows the truck's turns better, and the dashboard warns you if the truck may have flipped.
 - Missed the motion question? Tap **Allow motion sensors** at the bottom of the phone's page.
 
+## A phone remote for a helper
+
+A second person can drive from their phone, for example someone standing next to the truck.
+
+1. Open **2 - DRIVE**. On the dashboard, open **Settings** > **Add a phone remote**.
+2. The helper scans the code with their phone and opens the link.
+3. They press **GO**, then hold **FORWARD** or **BACK**. They steer by dragging the bar at the bottom. **Power** sets how fast.
+4. To reverse, press **BACK**, let go, and press it again.
+
+- The phone talks to your PC, and your PC drives the truck. The PC must have DRIVE open. The helper's phone needs internet.
+- Whoever pressed GO drives. **STOP** works for both of you, and your brake pedal also stops the phone.
+- The phone can never go faster than your speed limit.
+- If the helper's phone freezes, locks or leaves the page, the truck stops.
+- The remote is off until you open that card, each time you start DRIVE. Only share the code with someone you trust.
+
+If you already had a relay online, run `6 - UPDATE RELAY.bat` once.
+
 ## Driving far away
 
 The distance to the PC doesn't matter much. What matters is the phone's cellular signal where the truck is, and the batteries. Someone should be near the truck, able to reach it and unplug the battery.

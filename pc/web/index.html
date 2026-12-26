@@ -70,6 +70,23 @@
 </section>
 <button id="phoneShow" class="chip" hidden>Connect the iPhone camera</button>
 
+<section id="remote" class="card" role="dialog" aria-labelledby="remoteTitle" hidden>
+  <h2 id="remoteTitle">Phone remote for a helper</h2>
+  <div class="phoneRow">
+    <canvas id="remoteQr" width="232" height="232" aria-label="QR code for the helper's phone"></canvas>
+    <ol>
+      <li>The helper points their phone's camera at this code.</li>
+      <li>They tap the link.</li>
+      <li>They press GO, then FORWARD. STOP always works.</li>
+    </ol>
+  </div>
+  <p id="remoteNote"></p>
+  <p>Only give this code to someone you trust. Your speed limit is the most they get.</p>
+  <button id="remoteCopy" class="plain">Copy the link</button>
+  <button id="remoteOff" class="plain">Turn the remote off</button>
+  <button id="remoteClose" class="plain">Close (stays on)</button>
+</section>
+
 <!-- Over everything in the middle -->
 <div id="frozen" role="alert" hidden>
   <strong id="frozenWord">PICTURE FROZEN</strong>

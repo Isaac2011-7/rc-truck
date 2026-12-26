@@ -45,7 +45,8 @@ def cam_config():
     if not tls or c.get("port", 443) != 443:
         host += ":%d" % c["port"]
     s = "s" if tls else ""
-    return {"ws": "ws%s://%s/cam-ws" % (s, host), "phone_url": "http%s://%s/cam#k=%s" % (s, host, key), "cam_key": key}
+    remote = hmac.new(c["relay_key"].encode("ascii"), b"remote-v1", hashlib.sha256).hexdigest()[:48]
+    return {"remote_url": "http%s://%s/remote#k=%s" % (s, host, remote), "ws": "ws%s://%s/cam-ws" % (s, host), "phone_url": "http%s://%s/cam#k=%s" % (s, host, key), "cam_key": key}
 
 
 def map_config():
@@ -78,7 +79,8 @@ def hide_keys(text):
     """An error from the map or camera could have a key in it. Keys never go into a log."""
     keys = [map_config()["key"]]
     try:
-        keys.append(cam_config()["cam_key"])
+        c = cam_config()
+        keys += [c["cam_key"], c["remote_url"].split("=")[-1]]
     except (OSError, ValueError, KeyError, TypeError):
         pass
     for k in keys:
@@ -153,10 +155,12 @@ class Server(asyncio.DatagramProtocol):
             m = json.loads(text)
         except ValueError:
             return
-        if not isinstance(m, dict) or m.get("t") not in ("stop", "go", "set", "learn", "enter"):
+        if not isinstance(m, dict) or m.get("t") not in ("stop", "go", "set", "learn", "enter", "remote"):
             return
         self.ids += 1
         out = {"t": m["t"], "id": self.ids, "ts": time.time()}
+        if m["t"] == "remote":
+            out["on"] = m.get("on") is True
         if m["t"] == "set":
             if m.get("k") not in SETTABLE or not isinstance(m.get("v"), (int, float)):
                 return

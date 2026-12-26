@@ -7,10 +7,11 @@ import { DurableObject } from "cloudflare:workers";
 import PAGE from "./cam.html";
 import WATCH from "./watch.html";
 import CAMERA from "./camera.txt";      // a copy of pc\web\camera.js
+import REMOTE from "./remote.html";     // a helper's phone remote. It talks to the PC only, never to the truck
 
 // lane1 to lane4: extra connections from the phone that carry only pictures.
 const LANES = ["lane1", "lane2", "lane3", "lane4"];
-const OTHER = { pc: "car", car: "pc", phone: "view", view: "phone", lane1: "view", lane2: "view", lane3: "view", lane4: "view" };
+const OTHER = { pc: "car", car: "pc", phone: "view", view: "phone", remote: "pc", lane1: "view", lane2: "view", lane3: "view", lane4: "view" };
 const isLane = (role) => LANES.includes(role);
 const isCam = (role) => role === "phone" || role === "view" || isLane(role);
 const MAX_TEXT = 20000;      // connection set-up messages are a few kB
@@ -57,11 +58,11 @@ async function sameKey(a, b) {
 }
 
 // The camera has its own key, made from the relay key. It can't be turned back into it.
-async function camKey(relayKey) {
+async function camKey(relayKey, what = "cam-v1") {
   const enc = new TextEncoder();
   const k = await crypto.subtle.importKey(
     "raw", enc.encode(relayKey), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode("cam-v1")));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(what)));
   return [...sig].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
 }
 
@@ -103,6 +104,17 @@ async function camSocket(request, env, url) {
     new Request("https://video/" + role, { headers: { Upgrade: "websocket", "X-Net": encodeURIComponent(JSON.stringify(net)) } }));
 }
 
+// The phone remote has its own key, so the camera link can never drive.
+async function remoteSocket(request, env) {
+  const protocols = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((s) => s.trim());
+  const key = (protocols.find((p) => p.startsWith("k.")) || "").slice(2);
+  if (!env.RELAY_KEY || !protocols.includes("rc-remote") || !(await sameKey(key, await camKey(env.RELAY_KEY, "remote-v1")))) {
+    return new Response("Wrong key\n", { status: 403 });
+  }
+  if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") return new Response("Key OK\n");
+  return env.TRUCK.get(env.TRUCK.idFromName("truck")).fetch(new Request("https://truck/remote", { headers: { Upgrade: "websocket" } }));
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -115,6 +127,8 @@ export default {
       return new Response(CAMERA, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     }
     if (path === "/cam-ws") return camSocket(request, env, url);
+    if (path === "/remote" && request.method === "GET") return camPage(url, REMOTE);
+    if (path === "/remote-ws") return remoteSocket(request, env);
     if (path !== "/pc" && path !== "/car" && path !== "/cam-log") return new Response("Not found\n", { status: 404 });
     const key = request.headers.get("X-Relay-Key") || "";
     if (!env.RELAY_KEY || !(await sameKey(key, env.RELAY_KEY))) {
@@ -155,6 +169,10 @@ export class Truck extends DurableObject {
       return new Response(null, {
         status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": "rc-cam" },
       });
+    }
+    if (role === "remote") {
+      this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("p", "P"));
+      return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": "rc-remote" } });
     }
     this.send(OTHER[role], "J," + role); // "someone joined"
     return new Response(null, { status: 101, webSocket: client });
@@ -209,6 +227,9 @@ export class Truck extends DurableObject {
     if (ws.readyState !== WebSocket.OPEN && isCam(role)) return; // a replaced phone or page
     if (isCam(role) && message === '{"t":"servers"}') return this.sendServers(ws);
     if (role === "view" && text && message.startsWith('{"t":"log"')) return this.keep(message);
+    // The remote only ever reaches the PC, and the PC's "M," messages only reach the remote.
+    if (role === "remote") return this.send("pc", "R," + message);
+    if (role === "pc" && message.startsWith("M,")) return this.send("remote", message.slice(2));
     this.send(OTHER[role], message);
   }
 

@@ -31,7 +31,7 @@ if(${JSON.stringify(role)}==="view"||${KIND === "ws" || KIND === "turn"}||w[2].t
 async function main() {
   // A short name: with a long one the relay's own files pass Windows' 260 letters and every link gets error 500.
   const dir = path.join(TMP, "b" + PORT); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); fs.mkdirSync(dir, { recursive: true });
-  for (const f of ["relay.js", "cam.html", "watch.html", "camera.txt", "wrangler.toml"]) if (fs.existsSync(path.join(RELAY, f))) fs.copyFileSync(path.join(RELAY, f), path.join(dir, f));
+  for (const f of ["relay.js", "cam.html", "watch.html", "camera.txt", "remote.html", "wrangler.toml"]) if (fs.existsSync(path.join(RELAY, f))) fs.copyFileSync(path.join(RELAY, f), path.join(dir, f));
   let vars = "RELAY_KEY=" + RELAY_KEY + "\n", turn = null, asked = 0, api = null;
   if (turnOn) {
     vars += "TURN_KEY_ID=testid\nTURN_KEY_API_TOKEN=testtoken\n";

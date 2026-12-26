@@ -205,6 +205,24 @@ function openEarth() {
 }
 $('earth').onclick = openEarth;
 
+// ---- the phone remote: the engine only listens to it after it is switched on here ----
+let remoteUrl = '';
+async function openRemote() {
+  drawer(false);
+  if (!send({ t: 'remote', on: true })) return toast('Open the driving window first.');
+  try {
+    remoteUrl = (await (await fetch('/cam-config')).json()).remote_url;
+    const { makeQR } = await import('/web/camera.js'), m = makeQR(remoteUrl), c = $('remoteQr'), g = c.getContext('2d');
+    const s = Math.max(3, Math.floor(232 / (m.length + 8))); c.width = c.height = (m.length + 8) * s;
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+    m.forEach((row, y) => row.forEach((on, x) => { if (on) g.fillRect((x + 4) * s, (y + 4) * s, s, s); }));
+    $('remote').hidden = false;
+  } catch (e) { broke('phone remote', e); toast('Couldn\'t make the code. Run SETUP first.'); }
+}
+$('remoteClose').onclick = () => { $('remote').hidden = true; };
+$('remoteOff').onclick = () => { send({ t: 'remote', on: false }); $('remote').hidden = true; toast('Phone remote is off.'); };
+$('remoteCopy').onclick = () => navigator.clipboard.writeText(remoteUrl).then(() => toast('Link copied. Keep it private.'), () => toast('Couldn\'t copy it.'));
+
 // ---- click the map: first the spot, then the way it points ----
 let picking = null, cancelPick = null;
 function startPick() {
@@ -282,6 +300,7 @@ const quality = choice('Video', [['smooth', 'Smooth'], ['sharp', 'Sharp']], v =>
 quality.set(store.get('quality', 'smooth'));
 const view = choice('Map view', [['chase', 'Tilted'], ['eye', 'Closer'],['high', 'From above']], v => { store.set('view', v); view.set(v); try { map?.setView(v); } catch (e) { broke('map', e); } });
 view.set(store.get('view', 'chase'));
+action('Add a phone remote', 'A second phone can drive, for someone next to the truck.', openRemote);
 action('Set where the truck is', 'Click its spot on the map.', startPick);
 action('Open in Google Earth', 'Opens a new tab. This sends the truck\'s position to Google.', openEarth);
 const learnRow = action('Set up the wheel again', 'Teaches the PC your wheel and pedals.', () => {
@@ -348,7 +367,7 @@ function drawState(ok) {
   else if (S.learn) { st = 'stopped'; msg = 'Setting up the wheel'; }
   else if (!S.relay_ok) msg = 'No internet link';
   else if (!S.truck_online) msg = 'The truck is not answering';
-  else if (S.want_go && S.armed) { st = 'driving'; msg = why(S.note); }
+  else if (S.want_go && S.armed) { st = 'driving'; msg = S.driver === 'phone' ? 'The phone remote is driving' : why(S.note); }
   else if (S.want_go) { st = 'starting'; msg = why(S.note) || 'Let go of both pedals'; }
   else { st = 'stopped'; msg = why(S.note) || (p === 'wheel' ? 'Plug in the wheel' : why(S.why) ? 'Last stop: ' + why(S.why) : 'Ready. Press GO'); }
   if (DEMO) msg = st === 'driving' ? 'Pretend ride' : demoFail ? 'The demo route didn\'t load' : ride ? 'Demo paused' : 'Loading the ride';
@@ -455,6 +474,7 @@ function drawCamera(now, st) {
   show('frozen', (frozen || lost) && !picking); data('frozen', frozen ? (main === 'cam' ? 'big' : 'pip') : null);
   text('frozenWord', lost ? 'NO PICTURE' : 'PICTURE FROZEN');
   text('frozenText', lost ? 'The iPhone is not connected. Press Space to stop.' : st === 'driving' ? 'This is an old picture. Press Space to stop.' : 'This is an old picture. Waiting for a new one.');
+  if (!$('remote').hidden) text('remoteNote', !live() ? 'Open the driving window.' : !S.remote_on ? 'The remote is off.' : S.remote_here ? 'A phone is connected.' : 'Waiting for a phone.');
   show('slow', now - badAt < 2000 && !frozen && !picking && !DEMO);                     // stays 2 s, so it doesn't blink
   text('slowText', quietNow(st) ? 'Slow down' : calm ? '' : 'Don\'t drive yet');
   const card = phoneCard(problem(), st);

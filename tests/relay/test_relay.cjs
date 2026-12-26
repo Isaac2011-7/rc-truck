@@ -101,7 +101,7 @@ async function driveLoad(ms) {     // 30 commands a second both ways, as in real
 
 async function main() {
   const dir = path.join(TMP, "relay"); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
-  for (const f of ["relay.js", "cam.html", "watch.html", "camera.txt", "wrangler.toml"]) fs.copyFileSync(path.join(ROOT, "relay", f), path.join(dir, f));
+  for (const f of ["relay.js", "cam.html", "watch.html", "camera.txt", "remote.html", "wrangler.toml"]) fs.copyFileSync(path.join(ROOT, "relay", f), path.join(dir, f));
   fs.writeFileSync(path.join(dir, ".dev.vars"), "RELAY_KEY=" + RELAY_KEY + "\nTURN_KEY_ID=testid\nTURN_KEY_API_TOKEN=testtoken\n");
   // Cloudflare's TURN password service, faked. The addresses it gives lead nowhere.
   fs.writeFileSync(path.join(dir, "relay.js"), fs.readFileSync(path.join(dir, "relay.js"), "utf8").replace("https://rtc.live.cloudflare.com", "http://127.0.0.1:" + (PORT + 2)));

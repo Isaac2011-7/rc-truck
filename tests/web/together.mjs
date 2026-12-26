@@ -1,7 +1,7 @@
 // Everything together on this PC: real relay.js + cam.html (wrangler, local), real drive.py + server.py, the real ESP32
 // program on a pretend board, the real dashboard, and a second Chrome as the iPhone. Only map pictures come from the internet.
 //   set RC_TMP=<folder with npm\node_modules\puppeteer-core>   RC_PORT=8861 (also uses +1 for the relay)
-//   node together.mjs [main] [off] [smooth] [memory] [sizes] [phone]      no words = all
+//   node together.mjs [main] [off] [smooth] [memory] [sizes] [phone] [remote]      no words = all
 import { spawn, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -23,7 +23,7 @@ if (!fs.existsSync(path.join(pcd, 'world.json'))) fs.copyFileSync(path.join(ROOT
 cfg.port = RPORT; fs.writeFileSync(path.join(pcd, 'truck.json'), JSON.stringify(cfg));
 const CAL = { steer: { axis: 0, rest: 0, left: -1, right: 1 }, gas: { axis: 1, rest: 1, full: -1 }, brake: { axis: 2, rest: 1, full: -1 }, go: 1, stop: 0 };
 fs.writeFileSync(path.join(work, 'settings.json'), JSON.stringify({ tuned: 3, wheel: CAL, wheel_name: 'Scripted test wheel' }));
-for (const f of ['relay.js', 'cam.html', 'watch.html', 'camera.txt', 'wrangler.toml']) fs.copyFileSync(path.join(ROOT, 'relay', f), path.join(rel, f));
+for (const f of ['relay.js', 'cam.html', 'watch.html', 'camera.txt', 'remote.html', 'wrangler.toml']) fs.copyFileSync(path.join(ROOT, 'relay', f), path.join(rel, f));
 fs.writeFileSync(path.join(rel, '.dev.vars'), 'RELAY_KEY=' + cfg.relay_key + '\n');
 const CAM = crypto.createHmac('sha256', cfg.relay_key).update('cam-v1').digest('hex').slice(0, 48), RO = 'http://127.0.0.1:' + RPORT, DO = 'http://127.0.0.1:' + PORT;
 const world = JSON.parse(fs.readFileSync(path.join(pcd, 'world.json'))), route = world.demo.map(q => ({ lon: q[0], lat: q[1] }));
@@ -153,6 +153,43 @@ try {
     await ph.evaluate(() => { lastStream.getTracks().forEach(x => { x.stop(); x.onended && x.onended(); }); }); t = await until(d, vis('#frozen'), 3000); const t2 = await until(d, camLive('relay'), 9000); check(t2 >= 0, 'camera track ended: opens again by itself', 'frozen after ' + t + ' ms, back after ' + t2 + ' ms more');
     await ph.reload(); await until(d, vis('#frozen'), 2000); t = await until(d, camLive('relay')); check(t >= 0, 'reload without a tap', t + ' ms'); await ph.evaluate(() => { denied = true; camera(); }); await sleep(500); await shot(ph, 'phone-denied'); console.log('NOTE  camera refused, phone says:', JSON.stringify(await txt(ph, '#top')));
     await ph.close(); ph = await phone({ stay: true, size: { width: 852, height: 393 } }); await A.defaultBrowserContext(); await sleep(400); await ph.screenshot({ path: path.join(work, 'phone-before-landscape.jpg'), type: 'jpeg' }); await ph.close(); await d.close();
+  }
+  if (want('remote')) {     // a helper's phone remote: real remote.html, relay.js and engine
+    const REM = crypto.createHmac('sha256', cfg.relay_key).update('remote-v1').digest('hex').slice(0, 48);
+    const tryKey = k => new Promise(r => { const w = new WebSocket(RO.replace('http', 'ws') + '/remote-ws', ['rc-remote', 'k.' + k]); w.onopen = () => { w.close(); r(true); }; w.onerror = () => r(false); });
+    check(!await tryKey(CAM) && !await tryKey('0'.repeat(48)), 'the camera link and a wrong key cannot drive');
+    const who = async () => { wires = null; E('who'); for (let i = 0; i < 40 && !wires; i++) await sleep(25); return wires; };
+    const d = await dash(false); await until(d, `document.body.dataset.state==='stopped'`, 8000); E('gas 0'); E('brake 0'); E('steer 0');
+    const open = async () => { const p = await A.newPage(); listen(p, 'remote'); await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await p.goto(RO + '/remote#k=' + REM); return p; };
+    let p = await open(), cdp = await p.createCDPSession();
+    const word = () => p.$eval('#state', e => e.textContent), why = () => p.$eval('#why', e => e.textContent);
+    const at = async (sel, fx = .5) => { const b = await p.$eval(sel, e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }); return { x: b.x + b.w * fx, y: b.y + b.h / 2 }; };
+    let fingers = [];
+    const down = async (id, sel, fx) => { fingers.push({ id, ...await at(sel, fx) }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers }); };
+    const up = async id => { const gone = fingers.filter(f => f.id === id); fingers = fingers.filter(f => f.id !== id); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: fingers.length ? gone : [] }); };
+    const tap = async sel => { await down(9, sel); await sleep(60); await up(9); };
+    const neutral = async (ms = 1500) => { const t = Date.now(); while (Date.now() - t < ms) { const w = await getWires(); if (w?.[26] === 1500) return Date.now() - t; } return -1; };
+    await until(p, `document.querySelector('#state').textContent==='STOPPED'`, 8000);
+    await tap('#go'); await sleep(800); let s = await who(); check(!s.armed && /Turn the phone remote on/.test(await why()), 'remote off: GO does nothing', await why());
+    await d.keyboard.press('s'); await sleep(300); await d.evaluate(() => [...document.querySelectorAll('#rows button')].find(b => b.textContent === 'Add a phone remote').click()); await sleep(1200);
+    check(await d.evaluate(vis('#remote')) && await d.$eval('#remoteQr', c => c.width > 100) && /connected/.test(await txt(d, '#remoteNote')), 'the PC shows the second code and sees the phone', await txt(d, '#remoteNote')); await shot(d, 'remote-card');
+    check(await p.$eval('#why', e => true) && await word() === 'STOPPED', 'phone says STOPPED', await word() + ' / ' + await why()); await shot(p, 'remote-portrait');
+    const goPhone = async () => { await tap('#go'); return until(p, `document.querySelector('#state').textContent==='YOU ARE DRIVING'`, 5000); };
+    let t = await goPhone(); s = await who(); check(t >= 0 && s.driver === 'phone' && s.armed, 'GO from the phone', t + ' ms ' + JSON.stringify(s));
+    await down(1, '#fwd'); await sleep(1300); let w = await getWires(); check(w?.[26] > 1650 && w[26] <= 1750, 'FORWARD drives, inside the PC limit of 50%', JSON.stringify(w)); const mid = w[25];
+    await down(2, '#steer', .97); await sleep(500); w = await getWires(); check(w?.[26] > 1650 && Math.abs(w[25] - mid) > 250, 'steering and FORWARD with two thumbs', JSON.stringify(w)); await up(2); await sleep(300); w = await getWires(); check(Math.abs(w[25] - mid) < 30, 'steering springs back', JSON.stringify(w));
+    await p.$eval('#slider', e => { e.value = 100; e.dispatchEvent(new Event('input')); }); await sleep(900); w = await getWires(); check(w?.[26] <= 1750, 'phone Power 100 still stays at the PC limit', JSON.stringify(w));
+    await up(1); check((t = await neutral()) >= 0 && t < 500, 'finger off: neutral', t + ' ms');
+    await down(1, '#back'); await sleep(500); w = await getWires(); check(w?.[26] < 1450, 'BACK brakes / reverses', JSON.stringify(w)); await up(1); await sleep(400);
+    await down(1, '#fwd'); await sleep(900); await tap('#stop'); check((t = await neutral()) >= 0 && t < 500, 'phone STOP', t + ' ms'); await up(1); check((await who()).driver === 'wheel', 'after a stop the wheel has it back');
+    await sleep(700); await goPhone(); await down(1, '#fwd'); await sleep(900); E('press 0'); check((t = await neutral()) >= 0 && t < 500, 'STOP on the wheel stops the phone', t + ' ms'); await sleep(600); check(!(await who()).armed, 'and it stays stopped while the finger is still down'); await up(1);
+    await sleep(700); await goPhone(); await down(1, '#fwd'); await sleep(900); E('brake 0.8'); check((t = await neutral()) >= 0 && t < 500 && !(await who()).armed, 'brake pedal at the PC stops the phone', t + ' ms'); E('brake 0'); await up(1);
+    await sleep(700); await goPhone(); await down(1, '#fwd'); await sleep(900); await p.evaluate(() => setTimeout(() => { const e = performance.now(); while (performance.now() - e < 2500); }, 0)); t = await neutral(2500); check(t >= 0 && t < 900, 'phone freezes with FORWARD held: neutral by itself', t + ' ms'); await sleep(2600); await up(1); check(!(await who()).armed, 'and needs GO again');
+    await sleep(700); await goPhone(); await down(1, '#fwd'); await sleep(900); await p.close(); fingers = []; check((t = await neutral()) >= 0 && t < 700, 'phone page closed with FORWARD held: neutral', t + ' ms');
+    t = await go(d); p = await open(); cdp = await p.createCDPSession(); await until(p, `document.querySelector('#state').textContent==='THE WHEEL IS DRIVING'`, 6000); E('gas 0.5'); await tap('#go'); await sleep(900); s = await who(); check(t >= 0 && s.driver === 'wheel' && s.armed && /wheel is driving/i.test(await why()), 'phone GO cannot take over from the wheel', await why());
+    await tap('#stop'); check((t = await neutral()) >= 0 && t < 700, 'phone STOP stops the wheel too', t + ' ms'); E('gas 0');
+    await sleep(900); await goPhone(); await down(1, '#fwd'); await sleep(900); await d.evaluate(() => document.querySelector('#remoteOff').click()); check((t = await neutral()) >= 0 && t < 700, 'remote turned off on the PC: stops', t + ' ms'); await up(1);
+    await p.setViewport({ width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(500); await shot(p, 'remote-landscape'); await p.close(); await d.close();
   }
   const real = [...new Set(errors)].filter(e => !/cam-ws\?role=phone' failed: WebSocket is closed before/.test(e));   // the phone page starts its link twice after a reload: harmless check(!real.length, 'no errors in either page', real.slice(0, 5).join(' | ')); console.log('Outside addresses asked for:', [...outside].join(', ') || 'none');
 } catch (e) { bad++; console.log('FAIL  ' + e.stack); }
