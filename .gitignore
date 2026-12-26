@@ -1,0 +1,19 @@
+# Private: keys, your home map, your settings, logs
+pc/truck.json*
+pc/map_key.json*
+pc/settings.json*
+pc/world.json*
+pc/world_osm.json
+pc/world_elev.tif
+logs/
+*.log
+.env*
+.dev.vars*
+
+# Made on each PC
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.wrangler/
+tests/**/shots/

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Truck camera screen</title>
+<style nonce="__NONCE__">
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#0b0d10;color:#f2f4f7;font:17px/1.4 system-ui,sans-serif;overflow:hidden}
+#cam{position:fixed;inset:0;background:#000}
+#top,#row{position:fixed;left:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#top{top:16px;padding:10px 16px;border-radius:12px;background:rgba(0,0,0,.72);max-width:calc(100% - 32px)}
+#row{bottom:16px}
+#state{font-size:21px;font-weight:700}
+#state::before{content:"";display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:9px;background:#f5a524}
+#state.good::before{background:#2ecc71}
+#state.bad::before{background:#ff4d4f}
+#nums,#net,#mo{color:#c6ccd4}
+#net.bad{color:#fff;background:#c81e2b;padding:4px 10px;border-radius:8px;font-weight:700}
+button{border:0;border-radius:12px;padding:12px 16px;min-height:46px;font:inherit;font-weight:600;color:#fff;background:rgba(45,52,62,.92);cursor:pointer}
+button:focus-visible{outline:3px solid #6aa8ff}
+#card{position:fixed;inset:0;margin:auto;width:min(420px,calc(100% - 32px));height:fit-content;padding:24px;border-radius:18px;background:#171b21;text-align:center}
+#card h1{font-size:23px;margin-bottom:14px}
+#card canvas{max-width:100%;border-radius:8px}
+#card ol{text-align:left;margin:14px 0 0;padding-left:24px}
+#frozen{position:fixed;inset:0;margin:auto;width:fit-content;height:fit-content;padding:18px 28px;border-radius:14px;background:#c81e2b;font-size:30px;font-weight:800;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="cam"></div>
+<div id="top"><div id="state">Starting</div><div id="nums"></div><div id="net"></div><div id="mo"></div></div>
+<div id="card" hidden>
+  <h1>Connect the phone</h1>
+  <canvas id="qr" width="320" height="320"></canvas>
+  <ol><li>Point the iPhone's camera at this code.</li><li>Tap the link. It opens in Safari.</li><li>Tap Start. Then tap Allow for motion, the camera and location.</li></ol>
+</div>
+<div id="frozen" hidden></div>
+<div id="row">
+  <button id="full">Full screen</button>
+  <button id="sharp">Sharper picture: off</button>
+  <button id="turn">Turn picture</button>
+  <button id="copy">Copy camera report</button>
+</div>
+<script type="module" nonce="__NONCE__">
+import { createCamera } from "/watch.js";
+const $ = (id) => document.getElementById(id);
+const key = (location.hash.match(/k=([0-9a-f]{48})/) || [])[1];
+const say = (s, c = "") => { $("state").textContent = s; $("state").className = c; };
+if (!key) say("This link is not complete. Open the whole link.", "bad");
+else {
+  const cam = createCamera($("cam"), { log: false, save: true, config: {
+    ws: location.origin.replace("http", "ws") + "/cam-ws", phone_url: location.origin + "/cam#k=" + key, cam_key: key } });
+  let rot = 0, sharp = false;
+  cam.qr($("qr"));
+  cam.on("state", (s, m) => {
+    say(s === "live" ? "Live" : m || s, s === "live" ? "good" : s === "stalled" || s === "error" ? "bad" : "");
+    $("card").hidden = s !== "waiting";
+    $("frozen").hidden = s !== "stalled"; $("frozen").textContent = m;
+    if (s !== "live") $("nums").textContent = "";
+  });
+  let moTimer = 0;
+  cam.on("motion", () => { if (!moTimer) $("mo").textContent = "iPhone motion sensors: on"; clearTimeout(moTimer); moTimer = setTimeout(() => { moTimer = 0; $("mo").textContent = ""; }, 3000); });
+  cam.on("net", (m) => {
+    $("net").className = m.same === "yes" ? "bad" : "";
+    $("net").textContent = m.same === "yes" ? "The iPhone is still on this computer's Wi-Fi. Turn its Wi-Fi off before you go far." : m.org ? "iPhone's internet: " + m.org : "";
+  });
+  cam.on("stats", (s) => {
+    if (s.fps) $("nums").textContent = [s.quality, s.fps + " pictures a second", s.delay_ms == null ? "" : s.delay_ms + " ms late", s.w + "x" + s.h, s.path === "websocket" ? "through the relay" : "straight from the phone"].filter(Boolean).join(" · ");
+  });
+  $("full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+  $("sharp").onclick = () => { sharp = !sharp; cam.setQuality(sharp ? "sharp" : "smooth"); $("sharp").textContent = "Sharper picture: " + (sharp ? "on" : "off"); };
+  $("turn").onclick = () => { rot = (rot + 90) % 360; cam.turnPicture(rot); };
+  $("copy").onclick = async () => {
+    const text = cam.report();
+    let ok = true;
+    try { await navigator.clipboard.writeText(text); }
+    catch {                              // the older way, for a browser that refuses
+      const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select();
+      ok = document.execCommand("copy"); t.remove();
+    }
+    $("copy").textContent = ok ? "Copied. Paste it in the chat." : "Couldn't copy";
+    setTimeout(() => { $("copy").textContent = "Copy camera report"; }, 4000);
+  };
+  cam.start();
+}
+</script>
+</body>
+</html>

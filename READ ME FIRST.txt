@@ -1,0 +1,53 @@
+RC TRUCK - DRIVE IT WITH YOUR STEERING WHEEL
+
+THE ONE RULE FOR THE WIRES
+Never connect the USB cable and the truck's battery at the same time.
+Take one out before you put the other in.
+
+ONE TIME: SETUP
+1. Unplug the truck's battery. Plug the ESP32 into the PC with a USB data cable.
+2. Open "1 - SETUP". It may install Python and Node.js first. If it does, close it and open it again.
+3. Sign in to your Cloudflare account when the browser opens.
+4. Type your iPhone hotspot's name and password. Turn on Maximize Compatibility.
+   Keep the hotspot screen open on the iPhone.
+5. Wait for "IT WORKS!". Then unplug the USB cable.
+
+EVERY TIME YOU DRIVE
+1. Turn on the iPhone's hotspot and stay on that screen for a moment.
+2. USB cable out. Then plug in the truck's battery.
+3. Plug in the wheel. Open "2 - DRIVE". A small window and the dashboard open.
+4. Press each pedal once and let go. Press GO.
+- It remembers your speed limit. Check it before you press GO. The + and - keys change it.
+- STOP: your STOP button on the wheel, the space bar, or STOP on the dashboard.
+- Keys work in the small window. Click it first.
+- After any stop, let go of the pedals and press GO again.
+- Reverse: stop, let go of the brake, press it again.
+- If a pedal feels wrong, press W in the small window and set up the wheel again.
+- Stay where you can see the truck. Keep it away from people, pets, roads and water.
+
+PHONE CAMERA
+1. Open the iPhone's Camera app. Point it at the QR code on the dashboard and open the link.
+2. Tap Start. Allow the camera and location.
+3. Put the phone on the truck. Keep that page open and the screen on.
+Don't share the QR code or the link. It opens your camera page.
+
+FIRST TEST AFTER ANY CHANGE - ALL FOUR WHEELS OFF THE GROUND
+1. Turn the wheel. The front wheels should follow. F flips them if they go the wrong way.
+2. Press GO and a little gas. Press STOP. The wheels must stop.
+3. Press GO, hold a little gas, and turn off the hotspot.
+   The wheels must stop by themselves within about a second.
+   If they don't, unplug the battery and don't drive it.
+
+IF SOMETHING IS WRONG
+- Truck not connected: check the hotspot, then the battery, then the wires.
+- Still nothing: battery out, USB in, open "3 - CHECK". It also loads the newest truck program.
+- Fast blinking green on the speed controller: it doesn't hear the ESP32. Check the wires.
+- The logs folder keeps the last 30 drives. The end of each file says what probably went wrong.
+
+THE OTHER FILES
+- "4 - DEMO RIDE" shows the dashboard without the truck.
+- "6 - UPDATE RELAY" puts a new relay program online. Your keys stay the same.
+
+KEEP PRIVATE
+pc\truck.json holds the keys to your truck. pc\map_key.json holds your map key.
+Don't share them. Keep both files when you move or update this folder.

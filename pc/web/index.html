@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>RC truck</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body data-state="off" data-calm="1" data-main="map" data-cam="off">
+
+<main id="stage">
+  <section id="cam" class="view" aria-label="Truck camera"><div id="camBox" class="fill"></div></section>
+  <section id="map" class="view" aria-label="Map">
+    <div id="mapBox" class="fill"></div>
+    <p id="mapFail" hidden>The map didn't load. You can still drive.</p>
+  </section>
+  <div id="pip">
+    <button id="pipSwap" aria-label="Swap camera and map"><span id="pipName">Map</span><kbd>M</kbd></button>
+    <button id="pipSize" aria-label="Resize the small picture. Use the arrow keys or drag."></button>
+  </div>
+  <button id="earth" title="Opens Google Earth in a new tab. This sends the truck's position to Google.">Google Earth</button>
+</main>
+
+<!-- Top left: what the truck is doing. The shapes are road signs. -->
+<header id="state" role="status" aria-live="assertive">
+  <svg id="sign" viewBox="0 0 100 100" aria-hidden="true">
+    <g class="s-parked"><rect x="6" y="6" width="88" height="88" rx="10"/><path class="ink" d="M38 76V26H54A15 15 0 0 1 54 56H38"/></g>
+    <g class="s-off"><rect x="6" y="6" width="88" height="88" rx="8"/><path class="ink" d="M29 29 71 71M71 29 29 71"/></g>
+    <g class="s-stopped"><path d="M31 4H69L96 31V69L69 96H31L4 69V31Z"/><path class="ink" d="M38 32V68M62 32V68"/></g>
+    <g class="s-starting"><path d="M50 7 95 90H5Z"/><path class="ink" d="M50 38V62M50 76V77"/></g>
+    <g class="s-driving"><circle cx="50" cy="50" r="46"/><path class="ink" d="M50 76V27M30 46 50 26 70 46"/></g>
+  </svg>
+  <div><strong id="stateWord">Connecting</strong><span id="stateWhy"></span></div>
+</header>
+
+<!-- Top right: how good the links are -->
+<section id="links" aria-label="Connection">
+  <div id="lTruck" class="link"><span>Truck delay</span><b>--</b><em></em></div>
+  <div id="lVideo" class="link"><span>Video delay</span><b>--</b><em></em></div>
+  <div id="lSignal" class="link"><span>Truck signal</span><b class="bars"><i></i><i></i><i></i><i></i></b><em></em></div>
+  <div id="lTilt" class="link" hidden><span>Truck tilt</span><b>--</b><em></em></div>
+  <div id="lBatt" class="link" hidden><span>Phone battery</span><b>--</b><em></em></div>
+  <button id="openSettings" aria-expanded="false" aria-controls="settings">Settings <kbd>S</kbd></button>
+</section>
+
+<p id="demoBar" hidden><b>DEMO</b> The real truck is not connected</p>
+
+<p id="slow" role="status" hidden><b>PICTURE IS SLOW</b><span id="slowText">Slow down</span></p>
+
+<!-- Setup cards -->
+<section id="fix" class="card" hidden>
+  <h2 id="fixTitle">Connect the truck</h2>
+  <ol id="fixList"></ol>
+</section>
+
+<section id="phone" class="card" hidden>
+  <h2>Connect the iPhone camera</h2>
+  <div class="phoneRow" id="phoneRow" hidden>
+    <canvas id="qr" width="232" height="232" aria-label="QR code for the iPhone"></canvas>
+    <ol>
+      <li>Point the iPhone's camera at this code.</li>
+      <li>Tap the link. It opens in Safari.</li>
+      <li>Tap Start. Then tap Allow for motion, the camera and location.</li>
+    </ol>
+  </div>
+  <p id="phoneNote"></p>
+  <button id="phoneHide" class="plain">Not now</button>
+</section>
+<button id="phoneShow" class="chip" hidden>Connect the iPhone camera</button>
+
+<!-- Over everything in the middle -->
+<div id="frozen" role="alert" hidden>
+  <strong id="frozenWord">PICTURE FROZEN</strong>
+  <span id="frozenText">This is an old picture. Stop the truck.</span>
+</div>
+
+<section id="learn" class="card" role="dialog" aria-labelledby="learnTitle" hidden>
+  <h2 id="learnTitle"></h2>
+  <div id="learnBody"></div>
+  <button id="learnNext" class="solid">Next <kbd>Enter</kbd></button>
+  <p id="learnWait"></p>
+</section>
+
+<div id="pick" hidden><span id="pickText"></span><button id="pickCancel" class="plain">Cancel</button></div>
+<p id="toast" role="status" hidden></p>
+
+<!-- Bottom centre: the instrument -->
+<section id="dash" aria-label="Driving">
+  <div class="pedal" id="brake"><div class="tube"><i></i></div><span>Brake</span></div>
+  <div id="rim">
+    <svg viewBox="0 0 400 176" aria-hidden="true">
+      <path class="track" d="M34.7 156A168 168 0 0 1 365.3 156"/>
+      <path id="arc" d=""/>
+      <path class="notch" d="M200 8V34"/>
+      <g id="ghost"><path d="M200 6V36"/></g>
+      <g id="needle"><rect x="191" y="2" width="18" height="40" rx="4"/></g>
+    </svg>
+    <div id="speed"><b id="mph">--</b><span>mph</span><em id="speedFrom">speed unknown</em></div>
+  </div>
+  <div class="pedal" id="gas"><div class="tube"><i></i></div><span>Gas</span></div>
+  <div id="limit"><b>--</b><span>Limit</span></div>
+</section>
+
+<!-- Bottom right: always on top -->
+<section id="controls">
+  <button id="go"><b>GO</b><kbd>Enter</kbd></button>
+  <button id="stop" aria-label="Stop the truck"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M30.5 3H69.5L97 30.5V69.5L69.5 97H30.5L3 69.5V30.5Z"/></svg><b>STOP</b><kbd>Space</kbd></button>
+</section>
+
+<aside id="settings" aria-label="Settings" hidden>
+  <header><h2>Settings</h2><button id="closeSettings" class="plain">Close</button></header>
+  <div id="rows"></div>
+  <p id="moreBelow" aria-hidden="true">Scroll down for more</p>
+</aside>
+
+<script type="module" src="/web/app.js"></script>
+</body>
+</html>

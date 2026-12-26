@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Truck camera</title>
+<style nonce="__NONCE__">
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#0b0d10;color:#f2f4f7;font:17px/1.35 -apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+#top{align-self:flex-start;max-width:100%;padding:10px 14px;border-radius:12px;background:rgba(0,0,0,.72)}
+#state{font-size:22px;font-weight:700}
+#state::before{content:"";display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:9px;background:#f5a524}
+#state.good::before{background:#2ecc71}
+#state.bad::before{background:#ff4d4f}
+#more{color:#c6ccd4;font-size:15px}
+#row{display:flex;gap:10px;flex-wrap:wrap}
+button{appearance:none;border:0;border-radius:12px;padding:14px 18px;min-height:50px;font:inherit;font-weight:600;color:#fff;background:rgba(45,52,62,.92)}
+#start{align-self:center;margin:auto;width:min(100%,420px);min-height:120px;font-size:40px;border-radius:20px;background:#1677ff}
+#dark{position:fixed;inset:0;background:#000;color:#3a3f46;display:flex;align-items:flex-end;justify-content:center;padding:24px;font-size:15px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<div id="ui">
+  <div id="top"><div id="state">Ready</div><div id="more">Tap Start. Then tap Allow for motion, the camera and location.</div></div>
+  <button id="start">Start</button>
+  <div id="row" hidden>
+    <button id="turn">Turn picture</button>
+    <button id="dim">Dim screen</button>
+    <button id="move" hidden>Allow motion sensors</button>
+  </div>
+</div>
+<div id="dark" hidden></div>
+<script nonce="__NONCE__">
+"use strict";
+const $ = (id) => document.getElementById(id);
+const v = $("v"), now = () => performance.now();
+const KEY = (location.hash.match(/k=([0-9a-f]{48})/) || [])[1];
+const BOOT = Math.random().toString(36).slice(2);
+const Q = { smooth: { w: 960, h: 540, top: 3 }, sharp: { w: 1280, h: 720, top: 4 } };
+// Picture sizes, smallest first. "up": how many bits a second the link must carry before moving up to it.
+const STEPS = [
+  { w: 320, max: 380000, up: 0, fps: 30 },
+  { w: 480, max: 650000, up: 300000, fps: 30 },
+  { w: 640, max: 1100000, up: 520000, fps: 30 },
+  { w: 960, max: 1800000, up: 950000, fps: 30 },
+  { w: 1280, max: 3000000, up: 1600000, fps: 30 }];
+const store = {
+  get(k) { try { return sessionStorage.getItem(k) || localStorage.getItem(k); } catch { return null; } },
+  set(k, x, s) { try { (s ? sessionStorage : localStorage).setItem(k, x); } catch {} },
+};
+
+let started = false, stream = null, track = null, camOk = false, camBusy = false, camErr = "", lastCam = 0;
+let quality = "smooth", rot = +store.get("rot") || 0;
+let ws = null, wsOpen = false, wsHeard = 0, wsTries = 0, wsTimer = 0, replaced = false, viewer = false;
+let pc = null, sid = null, sender = null, dc = null, pcBorn = 0, encMs = null, servers = null, serversAt = -1e9;
+let backup = false;      // the relay leads: direct sends only a tiny picture, in case the relay gets stuck
+let step = 2, stepAt = 0, goodSince = 0, badSince = 0, restartAt = 0, num = {}, lastNum = null, pathName = "";
+let camWait = 3000, relayWas = false;   // relayWas: the relay was needed last time, so the PC needn't wait for it
+let net = null, gps = "", gpsMsg = null, gpsAt = 0, watchId = null, battery = null, lock = null;
+
+// ---------- what the screen says ----------
+function show() {
+  if (!started) return;
+  const direct = pc && pc.connectionState === "connected", rel = relay.on && relay.acks > 0 && now() - relay.ackAt < 2000;
+  let s = "Trying again", c = "", m = [];
+  if (!KEY) { s = "Scan the code again"; c = "bad"; m.push("This link has no key in it."); }
+  else if (replaced) { s = "Another phone took over"; c = "bad"; m.push("Tap the screen to use this one."); }
+  else if (camErr) { s = "Camera problem"; c = "bad"; m.push(camErr); }
+  else if (!camOk) { s = "Camera paused. Trying again"; }
+  else if (direct || rel) { s = "Connected"; c = "good"; m.push(!direct || (backup && rel) ? "Through the relay" : pathName.startsWith("turn") ? "Through the fast relay" : "Straight to the PC"); }
+  else if (!wsOpen) { m.push(wsTries > 4 ? "Still no link. Check the signal, or scan the code again." : "Connecting to the relay"); }
+  else if (!viewer) { s = "Waiting for the PC"; m.push("On the PC, open 2 - DRIVE."); }
+  else m.push("Linking to the PC");
+  if (net && net.same === "yes") m.push("STILL ON HOME WI-FI. Turn Wi-Fi off before you drive away"); else if (net && net.org) m.push("Internet: " + net.org);
+  m.push(gps || "Location: waiting");
+  m.push(motion.state === "on" ? "Motion sensors: on" : motion.state === "none" ? "No motion sensors" : motion.state === "wait" ? "Motion sensors: starting" : "Motion sensors: off");
+  $("move").hidden = motion.state !== "off";
+  if (battery) m.push("Battery " + Math.round(battery.level * 100) + "%" + (battery.charging ? ", charging" : ""));
+  if (started && !lock) m.push("Set Auto-Lock to Never");
+  $("state").textContent = s; $("state").className = c; $("more").textContent = m.join(" · ");
+  $("dark").textContent = s + ". Tap to wake.";
+  $("turn").textContent = "Turn picture: " + rot + "°";
+}
+
+// ---------- camera ----------
+async function camera() {
+  if (camBusy) return;
+  camBusy = true;
+  try {
+    if (track) { track.onended = track.onmute = track.onunmute = null; track.stop(); }
+    const q = Q[quality];
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+      facingMode: { ideal: "environment" }, width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 30, max: 30 } } });
+    track = stream.getVideoTracks()[0];
+    try { track.contentHint = "motion"; } catch {}
+    track.onended = () => { camState(false); setTimeout(camera, 500); };
+    track.onmute = () => camState(false);          // a phone call, or another app took the camera
+    track.onunmute = () => camState(true);
+    v.srcObject = stream;
+    v.play().catch(() => {});
+    lastCam = now(); camErr = "";
+    if (sender) await sender.replaceTrack(track).catch(() => {});
+    camState(!track.muted);
+  } catch (e) {
+    camOk = false;
+    camErr = e.name === "NotAllowedError" ? "Allow the camera for this page, then tap the screen." : "Can't open the camera. Trying again.";
+    if (e.name !== "NotAllowedError") setTimeout(camera, 2000);
+  }
+  camBusy = false;
+  show();
+}
+function camState(ok) { camOk = ok; tell({ t: "cam", ok }); show(); }
+
+// Runs once for each new camera picture.
+function onFrame() {
+  lastCam = now(); camWait = 3000;
+  if (!camOk && track && !track.muted) camState(true);
+  if (relay.on) relay.frame();
+}
+if (v.requestVideoFrameCallback) {
+  const loop = () => { v.requestVideoFrameCallback(loop); onFrame(); };
+  v.requestVideoFrameCallback(loop);
+} else {
+  let t = -1;
+  setInterval(() => { if (v.currentTime !== t) { t = v.currentTime; onFrame(); } }, 33);
+}
+
+async function setQuality(q) {
+  if (!Q[q] || q === quality) return;
+  quality = q;
+  if (track) {
+    try { await track.applyConstraints({ width: { ideal: Q[q].w }, height: { ideal: Q[q].h }, frameRate: { ideal: 30, max: 30 } }); }
+    catch { camera(); }
+  }
+  step = Math.min(step, Q[q].top); tune();
+}
+
+// ---------- link to the relay ----------
+function connect() {
+  clearTimeout(wsTimer);
+  if (!KEY || replaced || !started) return;
+  if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch {} }
+  wsOpen = false; wsHeard = now(); wsTries++;
+  const w = ws = new WebSocket(location.origin.replace("http", "ws") + "/cam-ws?role=phone", ["rc-cam", "k." + KEY]);
+  w.binaryType = "arraybuffer";
+  w.onopen = () => { wsOpen = true; wsTries = 0; wsHeard = now(); show(); };
+  w.onmessage = (e) => { wsHeard = now(); if (e.data !== "P") { let m; try { m = JSON.parse(e.data); } catch { return; } hear(m); } };
+  w.onclose = (e) => {
+    wsOpen = false; viewer = false; relay.stop();
+    if (e.code === 4000) replaced = true;
+    else wsTimer = setTimeout(connect, Math.min(4000, 300 * wsTries + 200));
+    show();
+  };
+}
+function tell(m) {
+  const s = JSON.stringify(m);
+  if (wsOpen) { try { ws.send(s); } catch {} }
+  else if (dc && dc.readyState === "open") { try { dc.send(s); } catch {} }
+}
+function hi() { tell({ t: "hi", boot: BOOT, rot, cam: camOk, relay: relayWas, ua: /iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : "other" }); sendPhone(); if (gpsMsg) tell(gpsMsg); }
+function sendPhone() {
+  tell({ t: "phone", battery: battery ? Math.round(battery.level * 100) : null, charging: battery ? battery.charging : null,
+    enc_ms: encMs, awake: !!lock, gps: gps, rot });
+}
+
+function hear(m) {
+  if (m.t === "peer") { viewer = m.on; if (viewer) hi(); }
+  else if (m.t === "join") { viewer = true; relay.stop(); hi(); }
+  else if (m.t === "leave") { viewer = false; relay.stop(); }
+  else if (m.t === "ping") tell({ t: "pong", id: m.id, pt: now() });
+  else if (m.t === "net") net = m;
+  else if (m.t === "lead") setLead(m.on);
+  else if (m.t === "servers") gotServers(m);
+  else if (m.t === "want") { setQuality(m.q); direct(m.s); }
+  else if (m.t === "restart" && m.s === sid && pc) restart("asked");
+  else if (m.t === "answer" && m.s === sid && pc) pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).then(tune).catch(() => {});
+  else if (m.t === "ice" && m.s === sid && pc) pc.addIceCandidate(m.c).catch(() => {});
+  else if (m.t === "relay") { if (m.on) relay.start(m.codecs || ["avc", "vp8", "jpeg"]); else relay.stop(); }
+  else if (m.t === "ack") relay.ack(m.n);
+  else if (m.t === "key") relay.needKey = true;
+  else if (m.t === "q") setQuality(m.q);
+  else if (m.t === "rot") setRot(m.rot);
+  show();
+}
+
+// ---------- straight to the PC, or through a TURN server if that can't work ----------
+const config = () => ({ iceServers: servers || [{ urls: "stun:stun.cloudflare.com:3478" }], bundlePolicy: "max-bundle", iceCandidatePoolSize: 0 });
+function gotServers(m) {
+  serversAt = now();
+  if (Array.isArray(m.list) && m.list.length) { servers = m.list; if (pc) { try { pc.setConfiguration(config()); } catch {} } }
+}
+function freshServers() { if (now() - serversAt > 1800000) { serversAt = now() - 1790000; tell({ t: "servers" }); } }
+function direct(s) {
+  if (pc) { pc.onconnectionstatechange = pc.oniceconnectionstatechange = pc.onicecandidate = null; pc.close(); }
+  sid = s; pcBorn = now(); pc = sender = dc = null; encMs = null; lastNum = null; badSince = goodSince = 0; restartAt = pcBorn;
+  if (!window.RTCPeerConnection || !track) return;
+  freshServers();
+  const p = pc = new RTCPeerConnection(config());
+  p.onicecandidate = (e) => { if (e.candidate && p === pc) tell({ t: "ice", s, c: e.candidate.toJSON() }); };
+  p.oniceconnectionstatechange = () => { if (p === pc && (p.iceConnectionState === "disconnected" || p.iceConnectionState === "failed")) restart(p.iceConnectionState); };
+  p.onconnectionstatechange = () => { if (p === pc) { if (p.connectionState === "connected") { relayWas = false; tune(); } show(); } };
+  dc = p.createDataChannel("c", { ordered: false, maxRetransmits: 0 });
+  dc.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.t === "ping") { try { p === pc && dc.send(JSON.stringify({ t: "pong", id: m.id, pt: now() })); } catch {} } else hear(m);
+  };
+  const tr = p.addTransceiver(track, { direction: "sendonly", streams: [stream] });
+  sender = tr.sender;
+  // H.264 first: the iPhone has a chip for it.
+  try {
+    const all = RTCRtpSender.getCapabilities("video").codecs, h = all.filter((c) => c.mimeType.toLowerCase() === (window.testCodec || "video/h264"));
+    h.sort((a, b) => score(b) - score(a));
+    tr.setCodecPreferences([...h, ...all.filter((c) => !h.includes(c))]);
+  } catch {}
+  tune();
+  offer(false);
+}
+const score = (c) => (/packetization-mode=1/.test(c.sdpFmtpLine) ? 2 : 0) + (/profile-level-id=42e0/i.test(c.sdpFmtpLine) ? 1 : 0);
+async function offer(iceRestart) {
+  const p = pc, s = sid;
+  try {
+    const o = await p.createOffer({ iceRestart });
+    if (p !== pc) return;
+    await p.setLocalDescription(o);
+    tell({ t: "offer", s, sdp: p.localDescription.sdp });
+  } catch {}
+}
+// Looks for a new way to the PC while the old one keeps going, so a dying Wi-Fi isn't held on to.
+function restart(why) {
+  if (!pc || !wsOpen || now() - restartAt < 2500) return;
+  restartAt = now(); freshServers();
+  tell({ t: "say", what: "new path: " + why });
+  offer(true);
+}
+function setLead(l) {
+  const b = l === "relay";
+  if (b === backup) return;
+  backup = b;
+  if (!b) { step = Math.min(relay.size, Q[quality].top); crawl = false; goodSince = 0; }
+  tune();
+}
+let tuning = Promise.resolve(), crawl = false;      // crawl: not enough even for the smallest picture, so fewer a second
+function tune() {
+  const s = sender; if (!s) return;
+  const z = STEPS[step], long = Math.max(v.videoWidth, v.videoHeight) || Q[quality].w;
+  const set = async (extra) => {
+    const p = s.getParameters();
+    if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+    Object.assign(p.encodings[0], backup ? { maxBitrate: 60000, maxFramerate: 6, scaleResolutionDownBy: Math.max(1, long / 240) }
+      : { maxBitrate: z.max, maxFramerate: crawl ? 15 : z.fps, scaleResolutionDownBy: Math.max(1, long / z.w) });
+    Object.assign(p, extra);
+    await s.setParameters(p);
+  };
+  tuning = tuning.then(() => set({ degradationPreference: step > 0 ? "maintain-framerate" : "maintain-resolution" })).catch(() => set({})).catch(() => {});
+}
+// Once a second: read how the link does, choose the picture size, and tell the PC for its log.
+async function watch() {
+  const p = pc, s = sender, t = now(), n = { path: "", lt: "", rt: "", pr: "" };
+  if (p && s && p.connectionState === "connected") {
+    let out, back, pair, trans, id = new Map();
+    try { (await p.getStats()).forEach((r) => { id.set(r.id, r);
+      if (r.type === "outbound-rtp" && r.kind !== "audio" && !r.isRemote) out = r;
+      if (r.type === "remote-inbound-rtp") back = r;
+      if (r.type === "transport") trans = r;
+      if (r.type === "candidate-pair" && (r.selected || (r.nominated && r.state === "succeeded" && (!pair || r.bytesSent > pair.bytesSent)))) pair = r; }); } catch {}
+    if (p !== pc) return;
+    if (trans && id.get(trans.selectedCandidatePairId)) pair = id.get(trans.selectedCandidatePairId);
+    const l = pair && id.get(pair.localCandidateId), r = pair && id.get(pair.remoteCandidateId);
+    if (l) { n.lt = l.candidateType || ""; n.pr = l.relayProtocol || l.protocol || ""; if (l.networkType) n.net = l.networkType; }
+    if (r) n.rt = r.candidateType || "";
+    n.path = n.lt === "relay" ? "turn-" + n.pr : n.rt === "relay" ? "turn-pc" : "direct";
+    pathName = n.path;
+    const est = pair && pair.availableOutgoingBitrate, loss = back && back.fractionLost, rt = back && back.roundTripTime != null ? back.roundTripTime * 1000 : pair && pair.currentRoundTripTime * 1000;
+    if (out) {
+      const a = lastNum; lastNum = { t, f: out.framesEncoded, b: out.bytesSent, e: out.totalEncodeTime };
+      Object.assign(n, { w: out.frameWidth, h: out.frameHeight, lim: out.qualityLimitationReason, tgt: out.targetBitrate && Math.round(out.targetBitrate / 1000), key: out.keyFramesEncoded, nack: out.nackCount, pli: out.pliCount });
+      if (a && t > a.t) {
+        n.fps = Math.round((out.framesEncoded - a.f) / (t - a.t) * 1000); n.kbps = Math.round((out.bytesSent - a.b) * 8 / (t - a.t));
+        if (out.framesEncoded > a.f) { lastCam = now(); encMs = Math.round((out.totalEncodeTime - a.e) / (out.framesEncoded - a.f) * 1000); }  // pictures are flowing, even if the preview is not
+      }
+    }
+    n.est = est ? Math.round(est / 1000) : null; n.loss = loss != null ? Math.round(loss * 100) : null; n.rtt = rt ? Math.round(rt) : null;
+    // Down at once, up only after the link has held for a few seconds.
+    const have = est || (n.kbps ? n.kbps * 1300 : 0), old = step, slow = have > 0 && have < (crawl ? 200000 : 130000);
+    if (backup) goodSince = 0;
+    else if (slow !== crawl && t - pcBorn > 2500) { crawl = slow; tune(); }
+    if (have && !backup && t - pcBorn > 2500) {
+      while (step > 0 && have < STEPS[step].up * 0.95) step--;
+      const next = STEPS[step + 1];
+      if (next && step < Q[quality].top && have > next.up && !(loss > 0.1)) { if (!goodSince) goodSince = t; else if (t - goodSince > 3000) { step++; goodSince = 0; } } else goodSince = 0;
+      if (old !== step) { stepAt = t; goodSince = 0; tune(); }
+    }
+    if (loss > 0.25 || rt > 1200) { if (!badSince) badSince = t; else if (t - badSince > 4000) { badSince = 0; if (t - restartAt > 15000) restart("link stays bad"); } } else badSince = 0;
+  } else pathName = "";
+  n.lead = backup ? "relay" : "direct"; n.motion = motion.state; n.shake = Math.round(motion.shake * 100) / 100;
+  if (relay.on) Object.assign(n, { wkbps: Math.round(relay.rate / 1000), ww: relay.w, codec: relay.codec, base: Math.round(relay.base()), fly: relay.fly, skips: relay.skips, lanes: lanes.opened });
+  const c = navigator.connection; if (c && !n.net) n.net = c.type || c.effectiveType;
+  n.step = step; n.enc = encMs; num = n;
+  if (viewer) tell({ t: "num", ...n });
+}
+setInterval(() => { if (started) watch(); }, 1000);
+
+// ---------- through the relay ----------
+// Pictures go over a few connections of their own. A lost packet holds up only one of them,
+// and control messages never wait behind a picture.
+const LANES = window.testLanes || 3;
+const lanes = {
+  list: [], opened: 0,
+  open() {
+    for (let i = 0; i < LANES; i++) {
+      if (this.list[i]) continue;
+      const w = new WebSocket(location.origin.replace("http", "ws") + "/cam-ws?role=phone&lane=" + (i + 1), ["rc-cam", "k." + KEY]);
+      const l = this.list[i] = { w, ok: false, fly: 0, born: now() };
+      this.opened++;
+      w.onopen = () => { l.ok = true; };
+      w.onclose = (e) => { if (this.list[i] === l) { this.drop(i); if (relay.on && e.code !== 4000) setTimeout(() => { if (relay.on) this.open(); }, 300); } };
+    }
+  },
+  drop(i) {
+    const l = this.list[i]; if (!l) return;
+    this.list[i] = null; l.ok = false; l.w.onclose = null; try { l.w.close(); } catch {}
+    for (const [k, x] of relay.sent) if (x[2] === l) { relay.sent.delete(k); relay.fly -= x[1]; relay.needKey = true; }
+  },
+  close() { for (let i = 0; i < LANES; i++) this.drop(i); this.list = []; },
+  // How long each lane's oldest picture has been on its way.
+  ages(t) { const m = new Map(); for (const x of relay.sent.values()) if (!m.has(x[2])) m.set(x[2], t - x[0]); return m; },
+  pick(ages, slow) {
+    let best = null;
+    for (const l of this.list) if (l && l.ok && (ages.get(l) || 0) < slow && l.w.bufferedAmount < 20000 && (!best || l.fly < best.fly)) best = l;
+    return best;
+  },
+};
+// The PC confirms each picture. From that the phone knows how much the link carries.
+// It keeps only about a quarter second on its way. When the link slows down it lowers the bitrate,
+// then the picture size, then pictures a second. It skips one only when too much is still on its way.
+const relay = {
+  on: false, codec: "", enc: null, cfg: "", needKey: true, n: 0, sent: new Map(), fly: 0, acks: 0, ackAt: 0, trips: [], got: [], w: 0,
+  rate: 500000, cutAt: 0, upAt: 0, frameAt: 0, busy: false, list: [], size: 1, ref: 0, svc: true, skips: 0, lane: null, slowAt: 0, lossy: false, peak: 1e9, peakAt: -1e9,
+  async start(list) {
+    if (this.on && this.list.join() === list.join()) { this.needKey = true; return; }
+    this.stop();
+    this.on = relayWas = true; this.list = list; this.needKey = true; this.acks = this.fly = 0; this.sent.clear(); this.trips = []; this.got = [];
+    this.rate = Math.min(500000, Math.max(300000, this.rate)); this.size = this.rate < 300000 ? 0 : 1;
+    this.ackAt = this.cutAt = this.upAt = now();
+    lanes.open();
+    const tok = this.tok = {};
+    for (const c of list) {
+      if (c === "jpeg") { this.codec = "jpeg"; break; }
+      if (!window.VideoEncoder || !window.VideoFrame) continue;
+      for (const svc of [true, false]) {
+        try {
+          this.svc = svc;
+          const r = await VideoEncoder.isConfigSupported(this.conf(c, 640, 360, 500000, 30));
+          if (tok !== this.tok) return;
+          if (r.supported) { this.codec = c; break; }
+        } catch {}
+      }
+      if (this.codec) break;
+    }
+    if (tok === this.tok && !this.codec) this.codec = "jpeg";
+  },
+  stop() {
+    this.on = false; this.tok = null; this.codec = ""; this.cfg = "";
+    if (this.enc) { try { this.enc.close(); } catch {} this.enc = null; }
+    lanes.close();
+  },
+  conf(c, w, h, br, fps) {
+    const o = { codec: c === "avc" ? "avc1.42E01F" : "vp8", width: w, height: h, bitrate: br, framerate: fps, latencyMode: "realtime" };
+    if (c === "avc") o.avc = { format: "annexb" };
+    if (this.svc) o.scalabilityMode = "L1T2";       // every second picture can go missing without harm
+    return o;
+  },
+  base() { return this.trips.length ? Math.min(300, ...this.trips.map((x) => x[1])) : 250; },   // the quickest confirmation lately, without a queue
+  ack(n) {
+    const t = now(), me = this.sent.get(n);
+    this.acks++; this.ackAt = t;
+    if (!me) return;
+    this.sent.delete(n); this.fly -= me[1]; me[2].fly -= me[1];
+    this.trips.push([t, t - me[0]]); this.trips = this.trips.filter((x) => t - x[0] < 30000);
+    this.got.push([t, me[1]]); this.got = this.got.filter((x) => t - x[0] < 1000);
+  },
+  // Sets the bitrate from what arrives, then the picture size from the bitrate.
+  steer(t, ages, full) {
+    const base = this.base();
+    // Many pictures held up by lost packets: small ones fit in fewer packets, so more of them get through on time.
+    const lately = this.trips.filter((x) => t - x[0] < 5000), held = lately.filter((x) => x[1] > base + 170).length;
+    if (lately.length > 30) this.lossy = held > lately.length * (this.lossy ? 0.04 : 0.1);
+    const top = this.lossy ? 420000 : STEPS[Q[quality].top].max * 0.85;
+    if (this.rate > top) this.rate = Math.max(top, this.rate * 0.97);
+    for (let i = 0; i < LANES; i++) { const l = lanes.list[i]; if (l && ((ages.get(l) || 0) > 3500 || (!l.ok && t - l.born > 5000))) { lanes.drop(i); lanes.open(); } }
+    let late = 0, up = 0; for (const l of lanes.list) if (l && l.ok) { up++; if ((ages.get(l) || 0) > base + 350) late++; }
+    const slow = full || (up > 0 && late * 2 > up);          // one held-up lane is a lost packet, most of them is a slow link
+    if (!slow) this.slowAt = 0; else if (!this.slowAt) this.slowAt = t;
+    if (slow && t - this.slowAt > 250 && t - this.cutAt > Math.max(500, base + 250)) {     // a short hold-up isn't a slow link
+      const carried = this.got.reduce((a, x) => a + x[1], 0) * 8;
+      this.peak = this.rate; this.peakAt = t;
+      this.rate = Math.max(110000, Math.min(this.rate * 0.85, Math.max(carried * 0.9, this.rate * 0.5)));
+      this.cutAt = this.upAt = t;
+    } else if (!slow && t - this.upAt > 500 && t - this.cutAt > 1000) {      // fast at first, gently near the point where it got stuck
+      this.rate = Math.min(top, this.rate * (this.rate > this.peak * 0.7 && t - this.peakAt < 12000 ? 1.04 : 1.2)); this.upAt = t; }
+    const need = [0, 230000, 480000, 1000000, 1900000];
+    while (this.size > 0 && this.rate < need[this.size] * 0.85) this.size--;
+    while (this.size < Q[quality].top && this.rate > need[this.size + 1] * 1.15) this.size++;
+  },
+  frame() {
+    if (!wsOpen || !this.codec || !v.videoWidth) return;
+    const t = now(), ages = lanes.ages(t), base = this.base();
+    // Pictures held up on one lane don't count against the others.
+    const room = Math.max(6000, this.rate / 8000 * (base + 300));
+    let fly = 0; for (const l of lanes.list) if (l && (LANES === 1 || (ages.get(l) || 0) < base + 250)) fly += l.fly;
+    this.steer(t, ages, fly > room);
+    const fps = this.codec === "jpeg" ? 10 : this.size ? 30 : this.rate > 170000 ? 24 : 15;
+    if (t - this.frameAt < 1000 / fps - 12) return;
+    const lane = fly > room ? null : lanes.pick(ages, base + 150) || lanes.pick(ages, base + 400);
+    if (!lane) { this.skips++; return; }
+    if (this.enc && this.enc.encodeQueueSize > 2) return;
+    this.frameAt = t; this.lane = lane;
+    const long = Math.max(v.videoWidth, v.videoHeight), k = Math.min(1, STEPS[this.size].w / long);
+    const w = Math.round(v.videoWidth * k / 2) * 2, h = Math.round(v.videoHeight * k / 2) * 2;
+    this.w = w;
+    if (this.codec === "jpeg") return this.jpeg(t, k);
+    let f = null;
+    try {
+      if (!this.enc || this.enc.state === "closed") {
+        const mine = this.enc = new VideoEncoder({
+          output: (c, m) => { if (mine === this.enc) this.out(c, m); },
+          error: () => { if (mine === this.enc) this.fail(); } });
+        this.cfg = "";
+      }
+      const old = this.cfg || { w: 0, h: 0, r: 1 }, size = old.w !== w || old.h !== h;
+      if (size || Math.abs(this.rate / old.r - 1) > 0.1) {
+        this.enc.configure(this.conf(this.codec, w, h, Math.round(this.rate * 0.9), fps));
+        this.cfg = { w, h, r: this.rate };
+        if (size) { this.needKey = true; tell({ t: "vcfg", codec: this.codec === "avc" ? "avc1.42E01F" : "vp8", w, h }); }
+      }
+      f = new VideoFrame(k < 1 ? this.draw(w, h) : v, { timestamp: Math.round(t * 1000) });
+      this.enc.encode(f, { keyFrame: this.needKey });
+      this.needKey = false;
+    } catch { this.fail(); }
+    if (f) f.close();
+  },
+  draw(w, h) {
+    const c = this.cv || (this.cv = document.createElement("canvas"));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    c.getContext("2d", { alpha: false }).drawImage(v, 0, 0, w, h);
+    return c;
+  },
+  fail() {              // this packer doesn't work here: use the next one
+    const rest = this.list.filter((c) => c !== this.codec);
+    this.start(rest.length ? rest : ["jpeg"]);
+  },
+  out(c, m) {
+    const b = new Uint8Array(16 + c.byteLength), key = c.type === "key";
+    c.copyTo(b.subarray(16));
+    this.post(b, key ? 1 : 2, c.timestamp / 1000, !key && m && m.svc && m.svc.temporalLayerId > 0 ? 1 : 0);
+  },
+  // Start of each message: kind, layer (1 = nothing depends on it), how many back the picture is that it builds on, number, time.
+  post(b, kind, t, layer = 0) {
+    const l = this.lane && this.lane.ok ? this.lane : lanes.pick(new Map(), 1);
+    if (!l) { this.needKey = true; return; }
+    const d = new DataView(b.buffer), n = ++this.n;
+    d.setUint8(0, kind); d.setUint8(1, layer); d.setUint16(2, kind === 2 ? Math.min(65535, n - this.ref) : 0); d.setUint32(4, n); d.setFloat64(8, t);
+    if (!layer) this.ref = n;
+    this.sent.set(n, [now(), b.length, l]); this.fly += b.length; l.fly += b.length;
+    l.w.send(b);
+  },
+  jpeg(t, k) {
+    if (this.busy) return;
+    this.busy = true;
+    k = Math.min(k, 640 / Math.max(v.videoWidth, v.videoHeight));
+    this.draw(Math.round(v.videoWidth * k), Math.round(v.videoHeight * k)).toBlob(async (blob) => {
+      try {
+        const a = new Uint8Array(await blob.arrayBuffer()), b = new Uint8Array(16 + a.length);
+        b.set(a, 16);
+        if (this.on && this.codec === "jpeg") this.post(b, 3, t);
+      } catch {}
+      this.busy = false;
+    }, "image/jpeg", this.rate < 300000 ? 0.3 : 0.45);
+  },
+};
+
+// ---------- location ----------
+function location_() {
+  if (!navigator.geolocation) { gps = "No location on this phone"; return; }
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  const num = (x) => (typeof x === "number" && isFinite(x) && x >= 0 ? x : null);
+  watchId = navigator.geolocation.watchPosition((p) => {
+    const c = p.coords;
+    gps = "Location ±" + Math.round(c.accuracy) + " m"; gpsAt = now();
+    gpsMsg = { t: "gps", lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed: num(c.speed), heading: num(c.heading), ts: p.timestamp / 1000 };
+    if (viewer || !wsOpen) tell(gpsMsg);
+  }, (e) => { gps = e.code === 1 ? "Location is off" : "Location: searching"; gpsAt = now(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
+
+// ---------- motion sensors: gyro, accelerometer and compass, already mixed by the iPhone ----------
+// Only the change of direction is used, so it doesn't matter how the phone is mounted.
+const motion = {
+  state: "wait", yaw: 0, az: null, axis: "cam", up: null, shake: 0, sentAt: 0, seenAt: 0, listening: false, timer: 0,
+  // iPhones show their question only right after a tap, so this must run inside one.
+  async ask() {
+    const types = [window.DeviceOrientationEvent, window.DeviceMotionEvent].filter(Boolean);
+    if (!window.DeviceOrientationEvent) { this.state = "none"; return show(); }
+    try {
+      const said = await Promise.all(types.filter((e) => e.requestPermission).map((e) => e.requestPermission()));
+      if (said.some((x) => x !== "granted")) { this.state = "off"; return show(); }
+    } catch { this.state = "off"; return show(); }                       // no tap yet: the button asks again
+    this.state = "wait";
+    if (!this.listening) {
+      this.listening = true;
+      addEventListener("deviceorientation", (e) => this.turned(e));
+      addEventListener("devicemotion", (e) => { const a = e.acceleration; if (a && a.x != null) this.shake += (Math.hypot(a.x, a.y, a.z) - this.shake) * 0.05; });
+    }
+    clearTimeout(this.timer); this.timer = setTimeout(() => { if (!this.seenAt) { this.state = "none"; show(); } }, 4000);
+    show();
+  },
+  turned(e) {
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    const D = Math.PI / 180, a = e.alpha * D, b = e.beta * D, g = e.gamma * D, t = now();
+    const sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b), sg = Math.sin(g), cg = Math.cos(g);
+    // Where the camera points, and where the top of the phone points, on the ground (east, north).
+    const cam = [-(ca * sg + cg * sa * sb), -(sa * sg - ca * cg * sb)], top = [-cb * sa, cb * ca];
+    const flat = (v) => Math.hypot(v[0], v[1]), azOf = (v) => Math.atan2(v[0], v[1]) / D;
+    // Follow whichever lies flatter. Change only when it is clearly better, and carry on from the same number.
+    const other = this.axis === "cam" ? "top" : "cam", v = { cam, top };
+    if (flat(v[other]) > flat(v[this.axis]) + 0.3) { this.axis = other; this.az = null; }
+    const az = azOf(v[this.axis]);
+    if (this.az != null) this.yaw += ((az - this.az + 540) % 360 + 360) % 360 - 180;
+    this.az = az; this.up = [-cb * sg, sb, cb * cg]; this.seenAt = t;
+    if (this.state !== "on") { this.state = "on"; show(); }
+    if (viewer && t - this.sentAt >= 95) {
+      this.sentAt = t; const r = (x) => Math.round(x * 1000) / 1000;
+      tell({ t: "mo", b: BOOT.slice(0, 6), y: Math.round(this.yaw * 10) / 10, u: this.up.map(r), s: Math.round(this.shake * 100) / 100 });
+    }
+  },
+};
+$("move").onclick = () => { motion.ask(); };
+
+// ---------- keep the screen on ----------
+async function awake() {
+  if (lock || document.hidden || !navigator.wakeLock) return;
+  try { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => { lock = null; }; } catch {}
+  show();
+}
+
+function setRot(r) { rot = ((Math.round(r / 90) * 90) % 360 + 360) % 360; store.set("rot", rot); tell({ t: "rot", rot }); show(); }
+
+async function start() {
+  if (started) return;
+  started = true; store.set("on", "1", true);
+  $("start").hidden = true; $("row").hidden = false; show();
+  awake();
+  // One question at a time: motion first, because it needs the tap. Don't wait for ever for an answer.
+  await Promise.race([motion.ask(), new Promise((r) => setTimeout(r, 15000))]);
+  await camera();
+  connect(); location_();
+  if (navigator.getBattery) navigator.getBattery().then((b) => { battery = b; b.onlevelchange = b.onchargingchange = sendPhone; }).catch(() => {});
+}
+function back() {               // the page is in front again
+  if (!started || document.hidden) return;
+  awake(); location_();
+  if (!track || track.readyState === "ended" || track.muted || now() - lastCam > 1500) camera(); else v.play().catch(() => {});
+  if (!wsOpen || now() - wsHeard > 3000) connect();
+}
+$("start").onclick = start;
+$("turn").onclick = () => setRot(rot + 90);
+$("dim").onclick = () => { $("dark").hidden = false; };
+$("dark").onclick = () => { $("dark").hidden = true; };
+document.addEventListener("click", () => { if (!started) return; if (replaced) { replaced = false; connect(); } if (camErr) camera(); awake(); });
+document.addEventListener("visibilitychange", back);
+addEventListener("pageshow", back);
+function moved() { if (started) { if (wsOpen && now() - wsHeard < 1500) restart("network changed"); else connect(); } }
+addEventListener("online", moved);
+if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener("change", moved);
+addEventListener("orientationchange", () => setTimeout(show, 300));
+
+let beat = 0;
+setInterval(() => {
+  if (!started) return;
+  const t = now();
+  if (wsOpen) {
+    try { ws.send("p"); } catch {}
+    if (t - wsHeard > 2500) connect();          // silent for that long: this path is dead, open a new one
+  } else if (t - wsHeard > 6000) connect();
+  if (!document.hidden && !camErr && !camBusy && t - lastCam > camWait) { camWait = Math.min(30000, camWait * 2); camState(false); camera(); }
+  if (watchId != null && t - gpsAt > 30000) { gpsAt = t; location_(); }
+  if (!lock) awake();
+  if (viewer && ++beat % 5 === 0) sendPhone();
+  show();
+}, 1000);
+
+// Safari sometimes reloads a page by itself. Carry on without a tap if it lets us.
+if (store.get("on") === "1") start();
+if (!KEY) { started = true; $("start").hidden = true; show(); started = false; }
+</script>
+</body>
+</html>

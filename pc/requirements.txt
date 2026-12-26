@@ -1,0 +1,5 @@
+pygame-ce==2.5.9
+websockets==17.4
+pyserial==3.5
+esptool==5.7.0
+mpremote==1.29.0

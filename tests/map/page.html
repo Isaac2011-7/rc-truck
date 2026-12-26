@@ -1,0 +1,8 @@
+﻿<!DOCTYPE html><meta charset="utf-8"><title>map test</title><style>html,body{margin:0;height:100%;background:#111}#m{position:absolute;inset:0}#m.small{inset:auto;right:14px;bottom:14px;width:400px;height:225px;border:2px solid #fff}</style><div id="m"></div>
+<script type="module">
+import {createMap} from '/web/map3d.js'; import {createDemo} from '/web/pose.js';
+const t0=performance.now(), q=new URLSearchParams(location.search), m=document.getElementById('m'); if(q.has('small'))m.className='small';
+const world=await(await fetch('/world.json')).json();
+const map=await createMap(m,{world,view:q.get('view')||'chase'}); const demo=createDemo(world); window.map=map; window.demo=demo; window.ready=performance.now()-t0; window.hold=false; window.gaps=[];
+let was=performance.now(); const go=t=>{const g=t-was;was=t;gaps.push(g);if(gaps.length>20000)gaps.length=0;if(!hold){const p=demo.step(Math.min(.1,g/1000));if(window.acc)p.acc=window.acc;map.setPose(p);map.setTrail(demo.trail())}requestAnimationFrame(go)};requestAnimationFrame(go);
+</script>
