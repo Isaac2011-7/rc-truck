@@ -6,26 +6,28 @@
 <title>RC truck remote</title>
 <style nonce="__NONCE__">
   * { box-sizing: border-box; margin: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; overflow: hidden; background: #12161c; color: #f0f3f7; font: 17px/1.25 system-ui, sans-serif; }
-  body { display: grid; gap: 10px; height: 100dvh; touch-action: none;
-    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-    grid-template: "state state" auto "why why" auto "stop go" 80px "power power" auto "fwd fwd" 1fr "back back" .7fr "steer steer" 130px / 1fr 1fr; }
+  html, body { height: 100%; overflow: hidden; background: #12161c; color: #f0f3f7; font: 15px/1.25 system-ui, sans-serif; }
+  body { display: grid; gap: 10px; height: 100dvh; max-width: 440px; margin: 0 auto; touch-action: none;
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    grid-template: "state state" auto "why why" 2.5em ". ." 1fr "power power" auto "stop go" 68px "fwd fwd" minmax(0, 176px) "back back" minmax(0, 104px) "steer steer" 104px / 1fr 1fr; }
+  /* Held sideways: left thumb steers, right thumb drives, STOP sits between them. */
   @media (orientation: landscape) {
-    body { grid-template: "state state state" auto "why why why" auto "stop power fwd" 1fr "go power fwd" .7fr "steer steer back" 120px / 1fr 1fr 1fr; }
+    body { max-width: 940px; grid-template: "state state state" auto "why why why" 1.25em "go power fwd" 1fr "steer stop back" 104px / 1.35fr 1fr 1fr; }
   }
-  #state { grid-area: state; text-align: center; font-size: 24px; font-weight: 800; border-radius: 10px; padding: 8px; background: #2c343e; }
+  #state { grid-area: state; justify-self: center; font-size: 17px; font-weight: 800; letter-spacing: .03em; border-radius: 999px; padding: 8px 22px; background: #2c343e; text-align: center; }
   #state[data-s=driving] { background: #188c4e; } #state[data-s=starting] { background: #c47810; } #state[data-s=off] { background: #c8282a; }
-  #why { grid-area: why; text-align: center; color: #ffc53d; min-height: 1.25em; }
-  button { border: 0; border-radius: 14px; font: 800 30px system-ui, sans-serif; color: #fff; background: #2c343e; touch-action: none; }
+  #why { grid-area: why; text-align: center; color: #ffc53d; overflow: hidden; }
+  button { border: 0; border-radius: 18px; font: 800 22px system-ui, sans-serif; letter-spacing: .04em; color: #fff; background: #2c343e; touch-action: none; min-height: 0; }
   #stop { grid-area: stop; background: #c8282a; } #go { grid-area: go; background: #188c4e; }
   #fwd { grid-area: fwd; } #back { grid-area: back; }
+  button:active { filter: brightness(1.25); }
   button.held { background: #3070c8; }
-  #power { grid-area: power; align-self: center; text-align: center; }
-  #power input { width: 100%; height: 36px; accent-color: #ffc53d; }
-  #steer { grid-area: steer; position: relative; border-radius: 14px; background: #2c343e; touch-action: none; }
-  #steer span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 28px; color: #96a0ac; }
-  #steer span.r { left: auto; right: 14px; }
-  #knob { position: absolute; top: 10px; bottom: 10px; width: 84px; margin-left: -42px; left: 50%; border-radius: 12px; background: #f0f3f7; }
+  #power { grid-area: power; align-self: center; text-align: center; color: #b7c0cb; }
+  #power input { display: block; width: 100%; height: 30px; accent-color: #ffc53d; }
+  #steer { grid-area: steer; position: relative; border-radius: 18px; background: #222a33; touch-action: none; }
+  #steer span { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); font-size: 20px; color: #7d8794; }
+  #steer span.r { left: auto; right: 16px; }
+  #knob { position: absolute; top: 9px; bottom: 9px; width: 68px; margin-left: -34px; left: 50%; border-radius: 13px; background: #f0f3f7; }
 </style>
 <div id="state" data-s="off">Connecting</div>
 <div id="why"></div>
@@ -85,8 +87,8 @@ hold($('fwd'), () => { fwd = true; }, null, () => { fwd = false; });
 hold($('back'), () => { back = true; }, null, () => { back = false; });
 function aim(e) {
   const r = $('steer').getBoundingClientRect();
-  steer = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2 - 45)));
-  $('knob').style.left = (50 + steer * (50 - 4500 / r.width)) + '%';
+  steer = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2 - 37)));
+  $('knob').style.left = (50 + steer * (50 - 3700 / r.width)) + '%';
 }
 hold($('steer'), aim, aim, () => { steer = 0; $('knob').style.left = '50%'; });
 $('stop').addEventListener('pointerdown', e => { e.preventDefault(); stops++; fwd = back = false; send(); });
