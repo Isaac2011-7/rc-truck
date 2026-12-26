@@ -6,6 +6,8 @@ A Traxxas Slash 4x4 driven with a Logitech G920 wheel and pedals on a PC. An iPh
 
 *The dashboard, shown with test pictures instead of a real camera and map.*
 
+![The inside of the truck, with each part labelled](docs/images/truck-wires.jpg)
+
 ## How it works
 
 ```

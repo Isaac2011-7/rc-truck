@@ -16,12 +16,21 @@
 
 The XL-5's limit is a 7-cell NiMH or a 2S LiPo battery. Its low-voltage protection must match your battery: solid red light means NiMH, solid green means LiPo. With NiMH **the truck does not stop itself when the battery is low**, so charge it before each drive.
 
+## Photos of the truck
+
+![The inside of the truck before wiring, with each part labelled](images/truck-wires.jpg)
+
+![The 7-cell battery that was used](images/battery.jpg)
+
 ## Wiring
 
 **Unplug the truck's battery and the USB cable first.**
 
 1. Push the ESP32 into the breadboard.
 2. On the truck, find the two 3-wire plugs in the radio receiver: **STEER** (from the steering servo) and **SPEED** (from the speed controller). Label them, then pull both out of the receiver.
+
+   ![Which plug is STEER and which is SPEED](images/receiver-plugs.jpg)
+
 3. Connect the wires. Go by the **pin names printed on the board**, not by counting holes.
 
 | # | From | To | Color |
@@ -34,6 +43,10 @@ The XL-5's limit is a 7-cell NiMH or a 2S LiPo battery. Its low-voltage protecti
 | 6 | STEER plug, red | + strip | red |
 | 7 | SPEED plug, black | - strip | black |
 | 8 | STEER plug, black | - strip | black |
+
+![The 8 wires between the plugs, the breadboard and the ESP32](images/esp32-wiring.jpg)
+
+![Where the breadboard goes on the truck](images/breadboard-spot.jpg)
 
 - **Nothing goes in the 3V3 pin.**
 - Red and black must never touch or share a strip.

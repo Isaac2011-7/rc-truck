@@ -55,6 +55,8 @@ The same settings are on the dashboard under **Settings**, along with wheel tens
 
 ## A phone remote for a helper
 
+<img src="images/phone-remote.jpg" alt="The phone remote: STOP, GO, power, forward, back and steering" width="280">
+
 A second person can drive from their phone, for example someone standing next to the truck.
 
 1. Open **2 - DRIVE**. On the dashboard, open **Settings** > **Add a phone remote**.
