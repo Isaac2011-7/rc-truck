@@ -116,7 +116,7 @@ def setup_relay(cfg):
     print("\nPutting the relay online. If it asks to pick a workers.dev name, choose anything you like.")
     log = os.path.join(tempfile.mkdtemp(), "out.json")
     if wrangler(["deploy"], env={"WRANGLER_OUTPUT_FILE_PATH": log}).returncode:
-        sys.exit("The relay didn't go up. Send Claude a photo of the message above.")
+        sys.exit("The relay didn't go up. See docs\\TROUBLESHOOTING.md, or show your AI assistant the message above.")
     host = deployed_host(log) if os.path.exists(log) else None
     if not host:
         host = re.sub(r"^https?://|/.*$", "", input("Paste the address that ends in workers.dev: ").strip())
@@ -151,10 +151,10 @@ def update_relay():
     with tempfile.TemporaryDirectory() as d:
         log = os.path.join(d, "out.json")
         if wrangler(["deploy"], env={"WRANGLER_OUTPUT_FILE_PATH": log}).returncode:
-            sys.exit("The update didn't go up. The old relay still works. Send Claude a photo of the message above.")
+            sys.exit("The update didn't go up. The old relay still works. See docs\\TROUBLESHOOTING.md, or show your AI assistant the message above.")
         host = deployed_host(log) if os.path.exists(log) else None
     if host and host != cfg["host"]:
-        sys.exit("This went to a different Cloudflare account. Your truck still uses the old relay.\nTell Claude.")
+        sys.exit("This went to a different Cloudflare account. Your truck still uses the old relay.\nSee docs\\TROUBLESHOOTING.md.")
     print("Checking it...")
     for _ in range(24):
         if relay_answer(cfg) == 200 and camera_ready(cfg):

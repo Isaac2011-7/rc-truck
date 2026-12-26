@@ -35,6 +35,8 @@ On real drives the delay from the PC to the truck and back was usually about 110
 
 Just want to see it? After the first part of SETUP, open `4 - DEMO RIDE.bat`. It shows the dashboard with a pretend ride and can't move a truck.
 
+**Using an AI assistant?** Give it this folder and say: **"Read AGENTS.md and set this up."**
+
 ## Get the files
 
 **Easiest:** press the green **Code** button on this page, then **Download ZIP**. Right-click the ZIP and choose **Extract All**. Keep the whole folder together.
@@ -55,7 +57,7 @@ Just want to see it? After the first part of SETUP, open `4 - DEMO RIDE.bat`. It
 
 | Folder or file | What it is |
 |---|---|
-| `0` to `6` `.bat` files | What you double-click on the PC |
+| `0` to `6` `.bat` files | What you double-click on the PC (`5 - START OVER` clears your setup) |
 | `READ ME FIRST.txt` | A one-page version of the instructions |
 | `pc/` | The driving program and the dashboard |
 | `esp32/` | The program on the truck |

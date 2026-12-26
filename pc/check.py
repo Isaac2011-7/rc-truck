@@ -12,7 +12,7 @@ SECRETS = []
 
 
 def note(line):
-    """Saved so Claude can read it. No passwords or keys go in here."""
+    """Saved for whoever helps you. No passwords or keys go in here."""
     for secret in SECRETS:
         line = line.replace(secret, "[hidden]")
     if LOG:
@@ -115,7 +115,7 @@ def final(cfg, dev):
         if not link.relay_ok:
             print("\nRESULT 8: THE ESP32 IS FINE, BUT THIS PC CAN'T REACH THE RELAY. (%s)" % link.error)
         else:
-            print("\nRESULT 9: THE TRUCK PROGRAM ISN'T ANSWERING. The reason is saved for Claude.")
+            print("\nRESULT 9: THE TRUCK PROGRAM ISN'T ANSWERING. The reason is saved in the logs folder.")
     finally:
         s.close()
         link.close()
@@ -150,7 +150,7 @@ def main():
                 if copy_to(dev, f, "config.json"):
                     sys.exit("Couldn't save it. Unplug the ESP32, plug it back in, and open CHECK again.")
         elif not yes("\nTry again?"):
-            print("Tell Claude the RESULT number.")
+            print("Look up the RESULT number in docs\\TROUBLESHOOTING.md.")
             return
 
 

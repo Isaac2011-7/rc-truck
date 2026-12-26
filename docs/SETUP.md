@@ -28,6 +28,10 @@ If it doesn't say IT WORKS, open **`3 - CHECK.bat`** and look up its RESULT numb
 
 Next: [Drive it](DRIVING.md)
 
+## Starting over
+
+Open **`5 - START OVER.bat`** to forget your keys, settings and wheel (they move to `backup\`). Then run SETUP again. Use it before giving your folder to someone else, and delete `backup\` first.
+
 ## Updating
 
 - **Newer truck program:** battery out, USB in, open `3 - CHECK.bat`. It copies the newest program to the ESP32.

@@ -18,7 +18,7 @@ if defined ZIP goto ask
 set /a N+=1
 if %N% lss 90 goto wait
 echo.
-echo I waited 3 minutes and the file isn't in Downloads. Tell Claude what the browser shows.
+echo I waited 3 minutes and the file isn't in Downloads. Look at what the browser shows, then open this again.
 pause
 exit /b
 
@@ -53,14 +53,14 @@ echo The ESP32 isn't showing yet. Unplug its USB cable, plug it back in, then pr
 pause
 exit /b
 :nozip
-echo PROBLEM 1: the driver's zip file isn't in Downloads. Tell Claude "problem 1".
+echo PROBLEM 1: the driver's zip file isn't in Downloads. Download it, then open this again.
 pause
 exit /b
 :nounzip
-echo PROBLEM 2: the zip file wouldn't open. Tell Claude "problem 2".
+echo PROBLEM 2: the zip file wouldn't open. Delete it from Downloads and open this again.
 pause
 exit /b
 
 :find
-for %%Z in ("%~dp0..\CP210x_Universal_Windows_Driver*.zip") do set "ZIP=%%~fZ"
+for %%Z in ("%~dp0..\CP210x_Universal_Windows_Driver*.zip" "%USERPROFILE%\Downloads\CP210x_Universal_Windows_Driver*.zip") do set "ZIP=%%~fZ"
 exit /b
